@@ -252,6 +252,13 @@ time status changes and test enter → focus. `render_screenshot.py` renders
 3. Re-render the screenshot if the UI changed: `uv run python tools/render_screenshot.py`.
 4. Tag `vX.Y.Z` on `main` and create the GitHub release from the changelog entry.
 
+## Contributing
+
+Issues and pull requests are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md) has the
+setup, the gates and the rules for fixtures and adapters. Report security problems
+privately as [`SECURITY.md`](SECURITY.md) describes, not in a public issue. The
+[code of conduct](CODE_OF_CONDUCT.md) applies everywhere in the project.
+
 ## License
 
 [MIT](LICENSE)
