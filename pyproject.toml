@@ -2,7 +2,7 @@
 name = "drover"
 version = "0.1.0"
 description = "Textual TUI showing what the coding agents in your herdr session are doing"
-readme = "PLAN.md"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "textual>=8.2.8",

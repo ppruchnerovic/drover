@@ -367,10 +367,18 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
 - Entry point `drover`: no arguments starts the TUI; `drover snapshot [--json]` prints
   the snapshot once and exits.
 - Install: `uv tool install -e .`.
-- `herdr-plugin.toml` copies the beady-eye manifest pattern: one `[[panes]]` entry
-  (`placement = "split"`, runs `drover`, keeps the pane open on a crash so the error
-  can be read) and one `[[actions]]` "drover: open". Link it with `herdr plugin link`
-  during development.
+- `herdr-plugin.toml` (built, step 9) copies the beady-eye manifest pattern: one
+  `[[panes]]` entry `drover` (`placement = "split"`, runs the `drover` on PATH through
+  `sh -c`, and on a non-zero exit prints the code and waits for Enter so the error can
+  be read) and one `[[actions]]` "drover: open" (`herdr/open.sh`: `herdr plugin pane
+  open --entrypoint drover --focus`, beside `$HERDR_PANE_ID`). drover reads the whole
+  session, so unlike beady-eye the pane needs no `--cwd`. `min_herdr_version = "0.9.5"`,
+  the version checked. Link it with `herdr plugin link <checkout>`. Checked 2026-12-10 in
+  a throwaway session: the action opened a split running drover against that session
+  (the pane gets that session's `HERDR_SOCKET_PATH`), and after a SIGKILL of drover the
+  pane stayed open with "drover exited 137. Press Enter to close."
+- User documentation: `README.md` (install, plugin, keys, Claude opt-in, config, data
+  sources, limits).
 - Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes`,
   `[refresh] poll_seconds` (at least 0.5) and `idle_seconds`, `[context]
   yellow_percent` and `red_percent`, and `[windows]` (extra model windows).
@@ -381,6 +389,7 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
 drover/
   pyproject.toml
   herdr-plugin.toml
+  herdr/open.sh           # the "drover: open" action
   README.md
   src/drover/
     __main__.py, cli.py
@@ -404,6 +413,8 @@ drover/
     test_events.py        # EventStream and the UI against a fake herdr socket
   tools/
     check_herdr_events.py # status-change latency and herdr restart, throwaway session
+    check_herdr_focus.py  # enter focuses the right pane, idle folded, throwaway session
+    check_claude_context.py, check_copilot_context.py  # context % vs live statuslines
 ```
 
 ## Steps
@@ -432,7 +443,8 @@ drover/
    separate small change in private-claude-repo. Opt-in: the statusline only writes the file when
    `~/.cache/drover/claude/` exists, so teammates without drover are unaffected. The
    README (step 9) repeats the opt-in.
-9. **herdr plugin manifest** and README (install, keys, config, data sources).
+9. **herdr plugin manifest** and README (done): install, keys, config, data sources;
+   the "Done when" check below.
 
 ## Done when
 
@@ -445,6 +457,27 @@ drover/
 - Enter focuses the right herdr pane; idle agents are hidden by default.
 - The tool uses little CPU when idle, because only changed files are re-read.
 - `uv run pytest` passes; no real prompt or output text in the fixtures.
+
+Checked 2026-12-10 (step 9), all pass, live session with 47 agents (3 not idle):
+
+- Start, in a pty, 5 runs: first screen 0.26-0.30 s, first data 0.80-0.92 s (slower
+  than step 6's 0.53-0.66 s: `drover snapshot` now takes 0.48-0.63 s wall, with more
+  agents and session files). Status change (`tools/check_herdr_events.py`): events
+  35-108 ms (median 73 ms, 10 changes); poll only 3.7-4.4 s (5 changes).
+- Context: `tools/check_claude_context.py` 23 of 23 Claude agents exact, largest
+  difference 0.5 points; `tools/check_copilot_context.py` 24 of 24 Copilot agents, 1.3.
+- Subagents: running/total/done/failed counted straight from the files (meta
+  `finished`, task notifications, file age; Copilot `subagent.started` /
+  `completed` / `failed` by `toolCallId`) equal drover's for all 15 live sessions with
+  subagents (6 Claude, 9 Copilot, 0 running), and for a Claude session while a subagent
+  ran (1/1 running, then 0/1, 1 done). No live Copilot subagent was running; running
+  Copilot subagents are covered by the fixture tests.
+- `tools/check_herdr_focus.py` (throwaway session, 3 non-idle and 2 idle agents): idle
+  folded at start; enter on each non-idle agent, starting from an idle pane, focused it
+  after 62-63 ms.
+- CPU: 1.1 % of one core over 60 s with the live session.
+- 195 tests pass; `test_fixtures.py` finds no home path or user name, and the only
+  fixture strings of six or more words are the task-notification markup (IDs and status).
 
 ## Risks
 
