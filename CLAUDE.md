@@ -70,8 +70,20 @@ _Add your build and test commands here_
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+drover is a Textual TUI that shows the coding agents running in herdr: status, context
+usage, subagents and activity. `PLAN.md` is the spec: data model, data sources, UI, and
+the phases. Read it before starting a bead, and update it in the same change when a
+finding changes it.
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- One bead per session: `bd ready`, claim it, meet its acceptance criteria, close it
+  with a reason that gives the evidence (test output, measurements).
+- Commit each bead's work with a Conventional Commits message. Committing is allowed;
+  do not push and do not add remotes unless the user asks.
+- drover is read-only towards agents: the only herdr action it may take is
+  `herdr agent focus`. Never run bare `herdr` (it attaches the TUI).
+- Test fixtures come from real session files and must contain no prompts, outputs,
+  file paths or names, only structure and numbers.
+- Session formats are undocumented: adapters skip what they don't understand and
+  never crash the app.
