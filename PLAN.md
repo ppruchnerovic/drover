@@ -416,7 +416,9 @@ Code (`~/.claude/settings.json` `statusLine`) or Copilot CLI (`~/.copilot/settin
   points). Copilot CLI reads `statusLine` only when a session starts: a new session's
   first draw wrote its file (23,648 tokens of a 1,000,000 window, 2 %, before its first
   message; the payload's session totals were 0 then). drover lists a Copilot session
-  only once its `events.jsonl` exists, which Copilot writes with the first message.
+  only once its `events.jsonl` exists, which Copilot writes with the first message;
+  after one message drover showed that session exact (25,842 tokens of 1,000,000, the
+  cache file's numbers).
   Wrapped output was byte-identical to the direct output (5 of 5 runs per CLI, same
   exit code). Time added per refresh (median of 40 runs, real payload and real
   statusline script): Claude 33 ms (65 -> 98 ms), Copilot 42 ms (51 -> 92 ms); with
