@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from drover.adapters.base import Adapter
-from drover.adapters.claude import ClaudeAdapter, describe_tool, subagent_state
+from drover.adapters.claude import (
+    ClaudeAdapter,
+    describe_tool,
+    read_statusline_cache,
+    subagent_state,
+)
 from drover.config import Config
 
 FIX = Path(__file__).parent / "fixtures" / "claude"
@@ -66,7 +71,9 @@ def assistant(msg_id: str, model: str, tokens: tuple[int, int, int], **extra) ->
 
 
 def adapter(projects: Path, **config) -> ClaudeAdapter:
-    return ClaudeAdapter(projects_dir=projects, config=Config(**config))
+    return ClaudeAdapter(
+        projects_dir=projects, config=Config(**config), cache_dir=projects / "cache"
+    )
 
 
 def expected_context(path: Path) -> int:
@@ -326,3 +333,69 @@ def test_forget_drops_state(projects):
 )
 def test_describe_tool(name, args, text):
     assert describe_tool(name, args, "/work/project") == text
+
+
+def write_cache(projects: Path, age_s: float, **fields) -> Path:
+    data = {
+        "session_id": SID,
+        "model": "claude-opus-5-5",
+        "context_window_size": 200_000,
+        "used_percentage": 27,
+        "tokens": 54_321,
+        "ts": int((NOW - timedelta(seconds=age_s)).timestamp()),
+    } | fields
+    path = projects / "cache" / f"{SID}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_fresh_statusline_cache_gives_exact_context(projects):
+    write_cache(projects, age_s=10)
+    ctx = adapter(projects).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.window_tokens, ctx.exact) == (54_321, 200_000, True)
+    assert ctx.percent == pytest.approx(27.1605)
+
+
+def test_stale_statusline_cache_falls_back_to_estimate(projects):
+    write_cache(projects, age_s=61)
+    ctx = adapter(projects).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.window_tokens, ctx.exact) == (52936, 1_000_000, False)
+
+
+def test_missing_statusline_cache_falls_back_to_estimate(projects):
+    ctx = adapter(projects).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.exact) == (52936, False)
+
+
+def test_cache_follows_the_file_over_time(projects):
+    a = adapter(projects)
+    write_cache(projects, age_s=0)
+    assert a.read(SID, NOW).context.exact is True
+    assert a.read(SID, NOW + timedelta(seconds=61)).context.exact is False
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"tokens": None},  # statusline ran before the first API response
+        {"context_window_size": None},
+        {"context_window_size": 0},
+        {"tokens": "54k"},
+        {"ts": None},
+        {"ts": 10**20},
+        {"tokens": True},
+    ],
+)
+def test_incomplete_statusline_cache_is_ignored(projects, fields):
+    path = write_cache(projects, age_s=0, **fields)
+    assert read_statusline_cache(path, NOW) is None
+    assert adapter(projects).read(SID, NOW).context.exact is False
+
+
+@pytest.mark.parametrize("body", ["", "not json", "[1]", '"x"'])
+def test_broken_statusline_cache_is_ignored(projects, body):
+    path = write_cache(projects, age_s=0)
+    path.write_text(body)
+    assert read_statusline_cache(path, NOW) is None
+    assert adapter(projects).read(SID, NOW).context.exact is False

@@ -137,10 +137,17 @@ class AgentRow:
   context-window size or 1M beta. So: model → window table (`windows.toml`,
   user-overridable), marked as estimated, until step 8 gives the exact value. Live
   statuslines on 2026-12-10 show a 1M window for Opus 5.5, Fable 5.1 and Fable 5.2.
-- Exact context (optional, step 8): the private statusline already receives
-  `context_window.context_window_size` and `used_percentage`. It can also write them to
-  `~/.cache/drover/claude/<session_id>.json`, and drover prefers that file when it is
-  fresh. This change goes in private-claude-repo, not here.
+- Exact context (optional, step 8, built): the private statusline receives
+  `context_window.context_window_size` and `used_percentage` and, when opted in, writes
+  `~/.cache/drover/claude/<session_id>.json` (`$XDG_CACHE_HOME` respected) with
+  `session_id`, `model`, `context_window_size`, `used_percentage`, `tokens` (same
+  formula as above, null before the first API response) and `ts` (epoch seconds) on
+  every refresh (every 15 s, also while idle). drover uses it, marked exact, when `ts`
+  is under 60 s old and `context_window_size` and `tokens` are integers; otherwise it
+  estimates. Opt in with `mkdir -p ~/.cache/drover/claude` (or
+  `DROVER_STATUSLINE_CACHE=1` in the statusline's environment; `=0` turns it off). The
+  writer is in private-claude-repo `statusline/statusline-command.sh`. Checked live on
+  2026-12-10: exact, 0.2 points from the statusline.
 - Subagents: `<session_id>/subagents/agent-<id>.jsonl` plus `agent-<id>.meta.json`
   (`agentType`, `description`, `model` (often missing), `requestShape`
   `background|foreground`, `spawnDepth`, `toolUseId`, `finished`). Subagent tokens: last
@@ -283,7 +290,8 @@ drover/
 7. **herdr events**: switch from polling to `events.subscribe`; keep the poll fallback.
 8. **Exact Claude context** (P1, right after step 3): statusline cache file, done as a
    separate small change in private-claude-repo. Opt-in: the statusline only writes the file when
-   `~/.cache/drover/claude/` exists, so teammates without drover are unaffected.
+   `~/.cache/drover/claude/` exists, so teammates without drover are unaffected. The
+   README (step 9) repeats the opt-in.
 9. **herdr plugin manifest** and README (install, keys, config, data sources).
 
 ## Done when
