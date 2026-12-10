@@ -179,15 +179,29 @@ class AgentRow:
 ### Copilot CLI
 
 - Session dir: `~/.copilot/session-state/<session_id>/`.
-- `workspace.yaml`: `cwd`, `git_root`, `branch`, `name` (session title), `updated_at`.
-- `events.jsonl` events used:
+- `workspace.yaml`: `cwd`, `git_root`, `branch`, `name` (session title), `updated_at`. A
+  flat `key: value` file; drover reads its top-level scalars without a YAML library.
+  `updated_at` lags (months behind on some live sessions), so cwd and branch come from
+  the events when they have them.
+- `events.jsonl` events used. Every event's first key is `type`; subagent events have a
+  top-level `agentId`, main-agent events have none. Everything except the subagent list
+  uses main-agent events only.
   - `session.usage_record` → `data.usage.model` and
     `copilotUsage.tokenDetails[]` (`tokenType` input / cache_read / cache_write /
     output). Context used = input + cache_read + cache_write of the last main-agent
-    call. Checked on 4,740 records: subagent records have a top-level `agentId`, and
+    call (`inputTokens` is the same sum, used when the split is missing). Checked on
+    4,740 records: subagent records have a top-level `agentId`, and
     `initiator: "sub-agent"`; main-agent records have no `agentId` and `initiator`
-    `user` or `agent`. Use the absence of `agentId`.
-  - `session.model_change` → current model.
+    `user` or `agent`. Use the absence of `agentId`. Main records also carry
+    `maxPromptTokens`, the prompt limit of that call (952,000 for claude-opus-5.5 on the
+    long_context tier, 200,000 otherwise).
+  - Model: the latest of `session.start` / `session.resume` `selectedModel`,
+    `session.model_change` `newModel` (main agent only; subagents get their own) and the
+    usage record's `model`. The usage record wins when it is newer: it is the model that
+    answered, which can be a fallback (32 records said `claude-opus-4.8` after a switch
+    to `claude-opus-5.5`).
+  - `session.compaction_complete` → `postCompactionTokens` replaces the context until the
+    next call (checked: the next call is 3-10k above it).
   - `subagent.started` (`agentId`, `toolCallId`, `agentDisplayName`, `agentDescription`,
     `agentType`, `model`, `executionMode`) and `subagent.completed` (`totalTokens`,
     `totalToolCalls`, `durationMs`). Failures are `subagent.failed` (data keys
@@ -195,15 +209,50 @@ class AgentRow:
     rare: 2 in all local sessions, none in the fixture. Match by `toolCallId`. Running =
     started without a matching completed or failed. Also seen: `subagent.configured` and
     `subagent.selected` (no state change).
-  - `tool.execution_start` → activity.
-  - `session.context_changed` → branch updates.
-- Window size: same `windows.toml` table, with keys for Copilot's model IDs
-  (`claude-opus-5.5`, `gemini-4-carbon`, ...). Estimated. `session.start` has
-  `selectedModel` and `contextTier` (usually `long_context`). `model.turn_started` /
-  `model.model_call_started` events occasionally carry `max_context_window_tokens`
-  (seen once); use it when present and mark the value exact. `session.shutdown` has
-  `currentTokens` (plus system / conversation / tool-definition splits), but only at
-  the end of a session.
+  - Subagent name: `agentDescription` describes the agent type, not the task. The
+    `description` argument of the main agent's `task` tool call with the same
+    `toolCallId` does (632 of 970 local subagents have one); others show
+    `agentDisplayName`. Tokens: the context of the subagent's last usage record, else
+    `totalTokens`.
+  - Subagent state (checked on all 970 local subagents): a subagent can get follow-up
+    turns after `subagent.completed` (via `write_agent` / `read_agent`, 34 cases), and
+    those often end without a second `completed`. So a subagent `assistant.turn_start`
+    after its end reopens it, and its next `assistant.turn_end` ends it again (its next
+    turn starts within milliseconds when it has more to do). Without an end it is
+    running while its events are fresher than `[subagents] stale_minutes`, else
+    unknown; a `session.shutdown` makes open subagents unknown. Result over all local
+    sessions: 950 done, 2 failed, 18 unknown.
+  - `tool.execution_start` (main agent) → activity and recent tools.
+  - `session.start` / `session.resume` `context` and `session.context_changed` → cwd and
+    branch.
+- First read: like Claude, only the last 2 MB are parsed. Subagent events and session
+  context before that are picked up by a byte-level scan of the skipped part that parses
+  only lines whose `type` matters (`subagent.*`, `session.start|resume|context_changed|
+  model_change|shutdown`, subagent turn starts, `task` tool calls). Without it, 6 of the
+  23 live sessions (2.3-9.6 MB) showed 0 subagents instead of 1-7. Cost (2026-12-10):
+  all 23 live sessions 159 ms on the first pass, 0.5 ms after; the largest file
+  (9.6 MB) 17 ms.
+- Window size: `windows.toml` `[copilot]` (Copilot model IDs use dots,
+  `claude-opus-5.5`). On the `long_context` tier (`contextTier` on `session.start`,
+  `session.resume`, `session.model_change`) the table gives the window Copilot shows:
+  1M for claude-opus-5.5, checked against 63 live private-copilot-repo statuslines, whose
+  `displayed_context_limit` is 1,000,000 even where the last call's `maxPromptTokens` was
+  200,000. On other tiers, or for a model not in the table, the window is the last
+  `maxPromptTokens`. Always marked estimated. Checked live on 2026-12-10
+  (`tools/check_copilot_context.py`): 23 of 23 agents within 1.3 points of their
+  statusline, drover slightly low (the CLI counts the latest tool output before it is
+  sent).
+- Not a window source: `max_context_window_tokens` in `model.*` events (in 3,299 events,
+  not once as first noted). It is the model's capacity, not the session's limit
+  (claude-opus-5.5 reports 1,000,000 with a 200,000 prompt limit), and many of those
+  events are for helper models (`gpt-4o-mini`, `gpt-5.4-nano`). `session.shutdown` has
+  `currentTokens` (plus system / conversation / tool-definition splits), but only at the
+  end of a session.
+- Exact context (not built, follow-up bead): the Copilot CLI passes the private-copilot-repo
+  statusline `context_window.current_context_tokens`, `displayed_context_limit` and
+  `current_context_used_percentage`. The statusline already writes
+  `tokens limit pct epoch` to `$XDG_RUNTIME_DIR/copilot-context-budget/<session_id>.ctx`
+  for its hooks; a drover-owned cache like Claude's step 8 would make the value exact.
 - Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
   lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
   per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
@@ -235,7 +284,8 @@ drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    
 
 ## Packaging and herdr plugin
 
-- `uv` project, Python ≥ 3.12, `src/` layout, dependencies: `textual`, `pyyaml`.
+- `uv` project, Python ≥ 3.12, `src/` layout, dependencies: `textual` (no YAML
+  library: `workspace.yaml` is flat, see the Copilot section).
   Use the standard library `tomllib` for config.
 - Entry point `drover`: no arguments starts the TUI; `drover snapshot [--json]` prints
   the snapshot once and exits.
@@ -282,7 +332,8 @@ drover/
    `subagent.started` / `completed` and usage records. Remove prompts and outputs;
    keep only structure and numbers. The open format questions are settled above.
 3. **Claude adapter** plus tests (context, model, subagents, activity).
-4. **Copilot adapter** plus tests.
+4. **Copilot adapter** plus tests (done; `tools/check_copilot_context.py` compares it
+   with the live statuslines).
 5. **Collector**: merge, incremental refresh, status-since tracking; `snapshot --json`
    now prints full rows.
 6. **Textual UI**: table, idle folding, detail panel, keys, focus jump. Snapshot tests
@@ -311,7 +362,8 @@ drover/
 - **Internal formats change.** Claude and Copilot session files are undocumented. Keep
   the parsing in the adapters, skip unknown events, and show "?" rather than crash.
 - **Context-window sizes** are guesses until step 8 (Claude) and have no exact source
-  for Copilot. Always mark them as estimated.
+  for Copilot yet (the statusline has one, see the Copilot section). Always mark them as
+  estimated.
 - **Large transcripts**: tail-only first read and byte offsets keep this cheap; test
   with the largest local transcript.
 - **herdr API changes** (protocol 22 today): pin `min_herdr_version` in the plugin

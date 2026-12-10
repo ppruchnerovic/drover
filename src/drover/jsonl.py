@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ class JsonlTail:
         self.mtime_ns: int | None = None  # of the last stat, None if the file was missing
         self.restarted = False  # True if the last read_new() started from scratch
         self.partial_start = False  # True if the current content was read from mid-file
+        self.start = 0  # byte where the current content starts (> 0 when partial_start)
         self._ino: int | None = None
         self._pending = b""
 
@@ -51,6 +53,7 @@ class JsonlTail:
                     self._pending = b""
                     self.restarted = True
                     self.partial_start = start > 0
+                    self.start = start
                 else:
                     start = self.offset
                 f.seek(start)
@@ -94,3 +97,20 @@ def read_first(path: Path, max_bytes: int = 1024 * 1024) -> dict[str, Any] | Non
             return _parse(f.readline(max_bytes))
     except OSError:
         return None
+
+
+def read_matching(path: Path, end: int, match: Callable[[bytes], bool]) -> list[dict[str, Any]]:
+    """The objects on the whole lines before byte `end` for which `match(line)` is true.
+
+    For the part of a file a `JsonlTail` skipped on its first read: `match` is a cheap
+    bytes test, so only the few lines an adapter needs from there get parsed.
+    """
+    out = []
+    try:
+        with open(path, "rb") as f:
+            while f.tell() < end and (line := f.readline()):
+                if line.endswith(b"\n") and match(line) and (obj := _parse(line)) is not None:
+                    out.append(obj)
+    except OSError:
+        return out
+    return out

@@ -27,6 +27,7 @@ import json
 import os
 import re
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -110,30 +111,40 @@ def parse_time(value: Any) -> datetime | None:
     return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
-def describe_tool(name: str, args: Any, cwd: str | None = None) -> str:
-    """One-line summary of a tool call: "Bash: pytest -q", "Edit: src/app.py"."""
+CLAUDE_TOOL_KEYS = {
+    "Bash": "command",
+    "Read": "file_path",
+    "Edit": "file_path",
+    "MultiEdit": "file_path",
+    "Write": "file_path",
+    "NotebookEdit": "notebook_path",
+    "Glob": "pattern",
+    "Grep": "pattern",
+    "Agent": "description",
+    "Task": "description",
+    "WebFetch": "url",
+    "WebSearch": "query",
+    "Skill": "skill",
+}
+PATH_KEYS = ("file_path", "notebook_path", "path")
+
+
+def describe_tool(
+    name: str, args: Any, cwd: str | None = None, keys: Mapping[str, str] = CLAUDE_TOOL_KEYS
+) -> str:
+    """One-line summary of a tool call: "Bash: pytest -q", "Edit: src/app.py".
+
+    `keys` maps a tool name to the argument worth showing; other tools show their first
+    non-empty string argument. File paths under `cwd` are shown relative to it.
+    """
     args = args if isinstance(args, dict) else {}
-    key = {
-        "Bash": "command",
-        "Read": "file_path",
-        "Edit": "file_path",
-        "MultiEdit": "file_path",
-        "Write": "file_path",
-        "NotebookEdit": "notebook_path",
-        "Glob": "pattern",
-        "Grep": "pattern",
-        "Agent": "description",
-        "Task": "description",
-        "WebFetch": "url",
-        "WebSearch": "query",
-        "Skill": "skill",
-    }.get(name)
+    key = keys.get(name)
     value = args.get(key) if key else None
     if not isinstance(value, str):
         value = next((v for v in args.values() if isinstance(v, str) and v.strip()), None)
     if not value:
         return name
-    if key in ("file_path", "notebook_path") and cwd and value.startswith(cwd.rstrip("/") + "/"):
+    if key in PATH_KEYS and cwd and value.startswith(cwd.rstrip("/") + "/"):
         value = value[len(cwd.rstrip("/")) + 1 :]
     text = f"{name}: {' '.join(value.split())}"
     return text if len(text) <= ACTIVITY_WIDTH else text[: ACTIVITY_WIDTH - 1] + "…"

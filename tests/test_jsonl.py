@@ -1,6 +1,6 @@
 import json
 
-from drover.jsonl import JsonlTail, read_first
+from drover.jsonl import JsonlTail, read_first, read_matching
 
 
 def write_lines(path, objs, mode="w"):
@@ -74,3 +74,23 @@ def test_bad_lines_and_missing_file(tmp_path):
     p.write_bytes(b'garbage\n"str"\n\xff\xfe\n{"ok": true}\n')
     assert t.read_new() == [{"ok": True}]
     assert read_first(tmp_path / "missing.jsonl") is None
+
+
+def test_read_matching_reads_only_matching_whole_lines_before_end(tmp_path):
+    path = tmp_path / "a.jsonl"
+    path.write_bytes(b'{"k": 1}\n{"k": 2, "x": 1}\nnot json x\n{"k": 3, "x": 1}\n{"k": 4, "x"')
+    end = len(b'{"k": 1}\n{"k": 2, "x": 1}\nnot json x\n')
+    assert read_matching(path, end, lambda line: b'"x"' in line) == [{"k": 2, "x": 1}]
+    everything = read_matching(path, path.stat().st_size, lambda line: True)
+    assert everything == [{"k": 1}, {"k": 2, "x": 1}, {"k": 3, "x": 1}]  # no partial last line
+    assert read_matching(tmp_path / "missing", 10, lambda line: True) == []
+
+
+def test_start_is_where_a_tail_read_began(tmp_path):
+    path = tmp_path / "a.jsonl"
+    path.write_text("".join(f'{{"n": {i}}}\n' for i in range(100)))
+    tail = JsonlTail(path, first_read_bytes=50)
+    entries = tail.read_new()
+    assert tail.partial_start and tail.start > 0
+    head = read_matching(path, tail.start, lambda line: True)
+    assert [e["n"] for e in head + entries] == list(range(100))

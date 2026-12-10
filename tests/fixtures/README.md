@@ -27,6 +27,11 @@ case (the source session had five finished subagents):
 The Copilot fixture has no `subagent.failed` event (only 2 exist locally). Tests for that
 case append one with the shape documented in `PLAN.md`.
 
+The Copilot fixture was scrubbed before `newModel` and `previousModel` were on the
+scrubber's allowlist, so its `session.model_change` events say `REDACTED`. That is
+harmless (usage records after them name the model); tests that need a model change
+append one. A regenerated fixture keeps the real model IDs.
+
 The herdr statuses `working` and `blocked` were set on the two fixture agents before
 scrubbing; the other three agents keep their real status.
 

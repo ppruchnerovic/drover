@@ -36,6 +36,8 @@ KEEP_KEYS = {
     "modelID",
     "selectedModel",
     "currentModel",
+    "newModel",
+    "previousModel",
     "tokenType",
     "initiator",
     "agentType",
