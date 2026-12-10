@@ -100,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         return run_tui()
     try:
-        return args.func(args)
+        code = args.func(args)
+        # Flush here: a pipe closed by `head` otherwise fails in the flush at exit,
+        # outside this handler.
+        sys.stdout.flush()
+        return code
     except BrokenPipeError:
         # Output piped into `head` and the like: stop quietly, without a traceback.
         devnull = os.open(os.devnull, os.O_WRONLY)
