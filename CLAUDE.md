@@ -60,13 +60,18 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
-_Add your build and test commands here_
+Python >= 3.12, managed with uv (`src/` layout, entry point `drover`).
 
 ```bash
-# Example:
-# npm install
-# npm test
+uv sync                          # create .venv with dev dependencies
+uv run pytest -q                 # tests
+uv run ruff check                # lint
+uv run ruff format               # format (Python only; markdown is excluded)
+uv run drover snapshot           # live herdr agents as a table
+uv run drover snapshot --json    # same, as JSON
 ```
+
+Run all three of pytest, `ruff check` and `ruff format --check` before committing.
 
 ## Architecture Overview
 
