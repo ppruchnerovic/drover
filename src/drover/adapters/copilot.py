@@ -12,7 +12,7 @@ Format notes are in PLAN.md ("Data sources / Copilot CLI"). In short:
 - Window: on the `long_context` tier, the model's window from `windows.toml` (what
   Copilot shows, e.g. 1M for claude-opus-5.5); otherwise, or for a model not in the
   table, the `maxPromptTokens` of the last call. Marked estimated.
-- Exact context instead, when the private-copilot-repo statusline writes it (opt-in): a
+- Exact context instead, when `drover statusline copilot` writes it (opt-in): a
   `~/.cache/drover/copilot/<session_id>.json` younger than 60 s wins over the estimate
   (`drover.statusline_cache`, shared with the Claude adapter).
 - Model: the latest of `session.start`/`session.resume` `selectedModel`,

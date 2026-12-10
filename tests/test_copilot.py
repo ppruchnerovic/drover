@@ -266,7 +266,7 @@ def test_window_rules(state, tier, model, max_prompt, window):
 
 
 def write_cache(state: Path, age_s: float, session_id: str = SID, **fields) -> Path:
-    """A statusline cache file as private-copilot-repo `scripts/statusline.sh` writes it."""
+    """A statusline cache file as `drover statusline copilot` writes it."""
     data = {
         "session_id": session_id,
         "model": "claude-opus-5.5",

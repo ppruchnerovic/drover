@@ -7,22 +7,29 @@ import json
 import os
 import sys
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from drover import __version__, fmt
-from drover.collector import Collector
-from drover.herdr import HerdrError, HerdrSnapshot
-from drover.model import AgentRow
-from drover.statusline_cache import prune_statusline_caches
+from drover import __version__
+
+# `drover statusline` runs on every statusline refresh and must start fast: the modules
+# below load asyncio and more, so they are imported where they are used.
+if TYPE_CHECKING:
+    from drover.collector import Collector
+    from drover.herdr import HerdrSnapshot
+    from drover.model import AgentRow
 
 
 def make_collector() -> Collector:
+    from drover.collector import Collector
+
     return Collector()
 
 
 def format_table(rows: list[AgentRow], now: datetime) -> str:
     """The rows as plain text. LAST is the time since the session file was written (a
     one-shot snapshot has no status times: every status was set before it started)."""
+    from drover import fmt
+
     header = ("ST", "AGENT", "PROJECT / BRANCH", "MODEL", "CONTEXT", "SUB", "LAST", "ACTIVITY")
     table = [header]
     for r in rows:
@@ -58,6 +65,9 @@ def snapshot_dict(
 
 
 def cmd_snapshot(args: argparse.Namespace) -> int:
+    from drover.herdr import HerdrError
+    from drover.statusline_cache import prune_statusline_caches
+
     prune_statusline_caches()
     collector = make_collector()
     now = datetime.now(UTC)
@@ -94,10 +104,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_snap = sub.add_parser("snapshot", help="print the current agents once and exit")
     p_snap.add_argument("--json", action="store_true", help="print JSON instead of a table")
     p_snap.set_defaults(func=cmd_snapshot)
+    # Only for --help: main() hands `statusline` over before parsing.
+    sub.add_parser(
+        "statusline",
+        help="statusline command for Claude Code or Copilot CLI that saves the exact "
+        "context for drover (drover statusline -h)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["statusline"]:
+        from drover.statusline import main as statusline_main
+
+        return statusline_main(argv[1:])
     args = build_parser().parse_args(argv)
     if args.command is None:
         return run_tui()

@@ -1,0 +1,70 @@
+{
+  "session_id": "00000000-0000-4000-8000-00000000c1a0",
+  "transcript_path": "/work/project/session.jsonl",
+  "cwd": "/work/project",
+  "prompt_id": "REDACTED",
+  "effort": {
+    "level": "high"
+  },
+  "session_name": "REDACTED",
+  "model": {
+    "id": "claude-opus-5-5",
+    "display_name": "Opus 5.5"
+  },
+  "workspace": {
+    "current_dir": "/work/project",
+    "project_dir": "/work/project",
+    "added_dirs": []
+  },
+  "version": "2.1.341",
+  "output_style": {
+    "name": "default"
+  },
+  "cost": {
+    "total_cost_usd": 2.3703648,
+    "total_duration_ms": 662856,
+    "total_api_duration_ms": 411275,
+    "total_lines_added": 560,
+    "total_lines_removed": 0
+  },
+  "context_window": {
+    "total_input_tokens": 108201,
+    "total_output_tokens": 838,
+    "context_window_size": 1000000,
+    "current_usage": {
+      "input_tokens": 2,
+      "output_tokens": 838,
+      "cache_creation_input_tokens": 369,
+      "cache_read_input_tokens": 107830
+    },
+    "used_percentage": 11,
+    "remaining_percentage": 89
+  },
+  "exceeds_200k_tokens": false,
+  "prompt_cache": {
+    "warm": true,
+    "caching_observed": true,
+    "ttl": "1h",
+    "expires_at": 1796942682,
+    "requests": 42,
+    "misses": 0,
+    "expected_rebuilds": 0,
+    "hit_ratio": 0.9697414188517698,
+    "cache_write_tokens": 94909,
+    "miss_recache_tokens": 0,
+    "last_miss_at": null,
+    "last_miss_cause": null,
+    "miss_causes": {},
+    "recache_tokens_if_cold": 108201
+  },
+  "fast_mode": false,
+  "thinking": {
+    "enabled": true
+  },
+  "rate_limits": {
+    "seven_day": {
+      "used_percentage": 7,
+      "resets_at": 1797512400
+    }
+  }
+}

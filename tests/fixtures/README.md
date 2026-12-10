@@ -15,6 +15,8 @@ and `tests/test_fixtures.py` checks again.
 | `claude-workflow-end/wf_60f8bd7b-aac.json` | the run file of that run | what Claude Code writes to `<session>/workflows/` when the run ends: `status`, `startTime`, `taskId`, `workflowProgress` with each agent's `state`, `model`, `tokens`, `startedAt`; script, arguments, result and logs dropped |
 | `copilot/00000000-0000-4000-8000-00000000c0b1/events.jsonl` | a Copilot CLI session | 147 events: usage records (main and subagent), 2 subagents started/completed, tool calls |
 | `copilot/00000000-…c0b1/workspace.yaml` | same session | fake cwd, branch and name; real timestamps |
+| `statusline/claude.json` | the statusline payload Claude Code 2.1.341 pipes to its statusline command | session, model, workspace, cost, `context_window` (with `current_usage`), `prompt_cache`, `rate_limits`; paths are `/work/project`, other strings `REDACTED` except model, version and enum values |
+| `statusline/copilot.json` | the statusline payload Copilot CLI 1.0.124 pipes to its statusline command, from a new session before its first message | the same kind of fields, `context_window` with the session totals and `current_context_tokens` / `displayed_context_limit` / `current_context_used_percentage` |
 | `herdr/snapshot.json` | `herdr api snapshot` | 5 agents; the claude agent (`working`) and the copilot agent (`blocked`) point at the two fixture sessions above |
 
 ## Changes made after scrubbing

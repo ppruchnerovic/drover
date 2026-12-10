@@ -169,8 +169,9 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
 - Model: `message.model` of the last assistant entry, skipping `<synthetic>`.
 - Context used: the `message.usage` of the last main-thread assistant entry,
   `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`. This is the
-  same formula the private statusline and `/context` use (checked 2026-12-10 against 23 live
-  statuslines: largest difference 0.5 points, the statusline's rounding). A `system`
+  same formula `/context` uses, applied by `drover statusline` to the statusline payload
+  (checked 2026-12-10 against 23 live statuslines: largest difference 0.5 points, the
+  statusline's rounding). A `system`
   entry with `subtype: compact_boundary` after it replaces the value with
   `compactMetadata.postTokens` until the next assistant entry. One API response is written as
   several assistant entries (one per content block) with the same `message.id` and the
@@ -181,17 +182,18 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   context-window size or 1M beta. So: model → window table (`windows.toml`,
   user-overridable), marked as estimated, until step 8 gives the exact value. Live
   statuslines on 2026-12-10 show a 1M window for Opus 5.5, Fable 5.1 and Fable 5.2.
-- Exact context (optional, step 8, built): the private statusline receives
-  `context_window.context_window_size` and `used_percentage` and, when opted in, writes
-  `~/.cache/drover/claude/<session_id>.json` (`$XDG_CACHE_HOME` respected) with
-  `session_id`, `model`, `context_window_size`, `used_percentage`, `tokens` (same
-  formula as above, null before the first API response) and `ts` (epoch seconds) on
-  every refresh (every 15 s, also while idle). drover uses it, marked exact, when `ts`
-  is under 60 s old and `context_window_size` and `tokens` are integers; otherwise it
-  estimates. Opt in with `mkdir -p ~/.cache/drover/claude` (or
-  `DROVER_STATUSLINE_CACHE=1` in the statusline's environment; `=0` turns it off). The
-  writer is in private-claude-repo `statusline/statusline-command.sh`. Checked live on
-  2026-12-10: exact, 0.2 points from the statusline.
+- Exact context (optional, step 8, built): Claude Code passes its statusline command
+  `context_window.context_window_size`, `used_percentage` and `current_usage` (null
+  before the first API response). `drover statusline claude` (see "Statusline writer"
+  below) writes them to `~/.cache/drover/claude/<session_id>.json` (`$XDG_CACHE_HOME`
+  respected) with `session_id`, `model` (`model.id`), `context_window_size`,
+  `used_percentage`, `tokens` (same formula as above, null before the first API
+  response) and `ts` (epoch seconds) on every refresh (every 15 s with
+  `refreshInterval: 15`, also while idle). drover uses it, marked exact, when `ts` is
+  under 60 s old and `context_window_size` and `tokens` are integers; otherwise it
+  estimates. Opt-in: making `drover statusline` the statusline command. First checked
+  live on 2026-12-10 with an earlier shell writer of the same format: exact, 0.2 points
+  from the statusline.
 - Cache pruning (drover-yjc.11, built; both kinds): neither statusline deletes its files
   (one per session, 161-164 bytes), and they must stay fast, so drover prunes both
   directories at startup (`prune_statusline_caches`, called by the TUI's `run()` and by
@@ -199,10 +201,11 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   below), delete regular files named `<session_id>.json` (not starting with `.`) whose
   mtime is more than 7 days old (`PRUNE_AFTER`, not configurable: a file is only used
   while under 60 s old, and a live statusline rewrites it every 15 s). Never deleted:
-  directories, symlinks, other names, and the writers' temp files (`.<sid>.XXXXXX` from
-  `mktemp` in private-claude-repo, `.<sid>.<pid>` in private-copilot-repo). A file being written is safe:
-  both writers write the temp file and `mv -f` it over the `.json`, so a `.json` is never
-  partial, and its lstat is taken right before the unlink. A missing directory deletes
+  directories, symlinks, other names, and the writers' temp files (`.<sid>.<random>`
+  from `mkstemp` in `drover statusline`; the README asks other writers to start theirs
+  with `.` too). A file being written is safe: the writer writes the temp file and
+  renames it over the `.json`, so a `.json` is never partial, and its lstat is taken
+  right before the unlink. A missing directory deletes
   nothing silently; any other `OSError` is logged once per directory (a warning: stderr
   for `snapshot`, the Textual log for the TUI) and skipped, and nothing raises. Found on
   2026-12-10: 40 Claude and 29 Copilot files, all under a day old (the opt-in is from
@@ -347,7 +350,7 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
 - Window size: `windows.toml` `[copilot]` (Copilot model IDs use dots,
   `claude-opus-5.5`). On the `long_context` tier (`contextTier` on `session.start`,
   `session.resume`, `session.model_change`) the table gives the window Copilot shows:
-  1M for claude-opus-5.5, checked against 63 live private-copilot-repo statuslines, whose
+  1M for claude-opus-5.5, checked against 63 live Copilot statuslines, whose
   `displayed_context_limit` is 1,000,000 even where the last call's `maxPromptTokens` was
   200,000. On other tiers, or for a model not in the table, the window is the last
   `maxPromptTokens`. Marked estimated. Checked live on 2026-12-10
@@ -360,29 +363,65 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   events are for helper models (`gpt-4o-mini`, `gpt-5.4-nano`). `session.shutdown` has
   `currentTokens` (plus system / conversation / tool-definition splits), but only at the
   end of a session.
-- Exact context (optional, step 10, built): the Copilot CLI passes the private-copilot-repo
-  statusline `context_window.current_context_tokens`, `displayed_context_limit` and
+- Exact context (optional, step 10, built): Copilot CLI passes its statusline command
+  `context_window.current_context_tokens`, `displayed_context_limit` and
   `current_context_used_percentage` (the numbers it shows; `context_window_size` and
-  `used_percentage` in that payload are session totals, not the window). When opted in,
-  the statusline writes them to `~/.cache/drover/copilot/<session_id>.json`
+  `used_percentage` in that payload are session totals, not the window).
+  `drover statusline copilot` writes them to `~/.cache/drover/copilot/<session_id>.json`
   (`$XDG_CACHE_HOME` respected) with the same fields as the Claude cache: `session_id`,
   `model` (`model.id`), `context_window_size` (`displayed_context_limit`),
   `used_percentage`, `tokens` (`current_context_tokens`; null when the payload lacks a
-  field) and `ts`, on every refresh (every 15 s, also while idle). drover reads it with
-  the same code as Claude's (`statusline_cache.py`): exact when `ts` is under 60 s old
-  and `context_window_size` and `tokens` are integers, else the estimate above. Opt in
-  with `mkdir -p ~/.cache/drover/copilot` (or `DROVER_STATUSLINE_CACHE=1`; `=0` off).
-  The writer is in private-copilot-repo `scripts/statusline.sh` (TICKET). Not reused: the
-  statusline's `$XDG_RUNTIME_DIR/copilot-context-budget/<session_id>.ctx`
-  (`tokens limit pct epoch`), a private format of the context-budget hooks. Checked
-  2026-12-10 with the live statuslines pointed at the TICKET branch: 27 sessions wrote
-  their file within one refresh (1-15 s old, no temp files left), and
-  `tools/check_copilot_context.py` showed 23 of 23 agents exact, largest difference 0.5
-  points (the statusline shows whole percent; before: all estimated, 1.3).
+  field) and `ts`, on every refresh (every 15 s with `refreshInterval: 15`, also while
+  idle). drover reads it with the same code as Claude's (`statusline_cache.py`): exact
+  when `ts` is under 60 s old and `context_window_size` and `tokens` are integers, else
+  the estimate above. First checked 2026-12-10 with an earlier shell writer of the same
+  format: 27 sessions wrote their file within one refresh (1-15 s old, no temp files
+  left), and `tools/check_copilot_context.py` showed 23 of 23 agents exact, largest
+  difference 0.5 points from the statusline text (whole percent; before: all estimated,
+  1.3).
   drover prunes this directory with the Claude one (see "Cache pruning" there).
 - Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
   lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
   per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
+
+### Statusline writer (`drover statusline`, step 13)
+
+`drover statusline <claude|copilot> [-- CMD...]` is the statusline command of Claude
+Code (`~/.claude/settings.json` `statusLine`) or Copilot CLI (`~/.copilot/settings.json`
+`statusLine`), wrapping the user's own statusline CMD (`src/drover/statusline.py`).
+
+- Reads the payload on stdin (not when stdin is a TTY), writes the cache file, then runs
+  CMD with the same stdin bytes, stdout and stderr inherited, and returns its exit code
+  (128+N when signal N killed it; 127 when CMD is not found, 126 when it cannot run,
+  each with one short stderr line). Without CMD it prints `<model> · <pct>%`.
+- Arguments are split at the first `--` by hand: argparse `REMAINDER` would keep the
+  `--` and take CMD's options for drover's.
+- Fields per kind: see steps 8 and 10 above; `model` is an object in both payloads,
+  the file stores `model.id`. Values of the wrong type are written as null.
+- `session_id` must match the adapters' pattern (`^[A-Za-z0-9][A-Za-z0-9_-]*$`, tested
+  equal) and be at most 128 characters, else no file: the ID becomes a file name.
+- Write: cache dir created 0700, `mkstemp` in it (0600, prefix `.<sid>.`), `os.replace`
+  to `<sid>.json`, temp file removed on any exception. Every cache error is swallowed:
+  drover never breaks the statusline.
+- Using the wrapper is the opt-in (it creates the directory). Other writers may write
+  the same format (documented in the README).
+- Speed: `drover.cli` hands over to `drover.statusline` before importing anything else
+  (collector, herdr, Textual: importing them costs ~50 ms), and `statusline.py` uses
+  only the standard library.
+- Checked live on 2026-12-10 (Claude Code 2.1.341, Copilot CLI 1.0.124), with the
+  earlier shell writer turned off inside the wrapped statusline, so every fresh file
+  came from `drover statusline`. Claude Code picks up a changed `statusLine` at once:
+  within 50 s 24 sessions' files were rewritten, no temp files left, and
+  `tools/check_claude_context.py` showed 22 of 22 agents exact (the estimate within 0.0
+  points). Copilot CLI reads `statusLine` only when a session starts: a new session's
+  first draw wrote its file (23,648 tokens of a 1,000,000 window, 2 %, before its first
+  message; the payload's session totals were 0 then). drover lists a Copilot session
+  only once its `events.jsonl` exists, which Copilot writes with the first message.
+  Wrapped output was byte-identical to the direct output (5 of 5 runs per CLI, same
+  exit code). Time added per refresh (median of 40 runs, real payload and real
+  statusline script): Claude 33 ms (65 -> 98 ms), Copilot 42 ms (51 -> 92 ms); with
+  `true` as CMD the wrapper takes 34 ms, of which ~11 ms is Python startup and ~22 ms
+  imports.
 
 ## UI
 
@@ -391,7 +430,7 @@ drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    
 ──────────────────────────────────────────────────────────────────────────────────
  ST  AGENT    PROJECT / BRANCH            MODEL      CONTEXT          SUB  FOR    ACTIVITY
  ●   claude   ai-talks-universe  main     opus-5.5   ████████░░  81%  2/5  4m12   Agent: Transcript research…
- ✓   claude   private-claude-repo  TICKET        opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
+ ✓   claude   drover  feat/statusline     opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
  ·   42 idle  (i to show)
 ──────────────────────────────────────────────────────────────────────────────────
  ai-talks-universe · "Beads tasks list status" · pane w8M:p1
@@ -476,14 +515,15 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   library: `workspace.yaml` is flat, see the Copilot section).
   Use the standard library `tomllib` for config.
 - Entry point `drover`: no arguments starts the TUI; `drover snapshot [--json]` prints
-  the snapshot once and exits.
+  the snapshot once and exits; `drover statusline <claude|copilot> [-- CMD...]` is the
+  statusline writer below.
 - Install: `uv tool install -e .`.
-- `herdr-plugin.toml` (built, step 9) copies the beady-eye manifest pattern: one
+- `herdr-plugin.toml` (built, step 9): one
   `[[panes]]` entry `drover` (`placement = "split"`, runs the `drover` on PATH through
   `sh -c`, and on a non-zero exit prints the code and waits for Enter so the error can
   be read) and one `[[actions]]` "drover: open" (`herdr/open.sh`: `herdr plugin pane
   open --entrypoint drover --focus`, beside `$HERDR_PANE_ID`). drover reads the whole
-  session, so unlike beady-eye the pane needs no `--cwd`. `min_herdr_version = "0.9.5"`,
+  session, so the pane needs no `--cwd`. `min_herdr_version = "0.9.5"`,
   the version checked. Link it with `herdr plugin link <checkout>`. Checked 2026-12-10 in
   a throwaway session: the action opened a split running drover against that session
   (the pane gets that session's `HERDR_SOCKET_PATH`), and after a SIGKILL of drover the
@@ -513,8 +553,9 @@ drover/
     jsonl.py              # incremental tail reader
     windows.toml          # default model → context window
     windows.py            # window lookup (exact key or longest prefix)
-    statusline_cache.py   # opt-in exact context from the private statuslines (both kinds),
-                          # and pruning their old cache files at startup
+    statusline.py         # `drover statusline`: writes the statusline cache (stdlib only)
+    statusline_cache.py   # reads the statusline cache (exact context, both kinds),
+                          # and prunes old cache files at startup
     adapters/base.py, claude.py, copilot.py
     ui/app.py             # the app: timers, keys, summary and error lines
     ui/table.py           # agent table: cells, context bar, idle fold, filter, layouts
@@ -526,11 +567,13 @@ drover/
     conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py,
     test_ui.py            # Textual pilot tests over the fixtures
     test_events.py        # EventStream and the UI against a fake herdr socket
+    test_statusline.py    # `drover statusline` over the payload fixtures
     test_statusline_cache.py  # pruning the statusline caches
   tools/
     check_herdr_events.py # status-change latency and herdr restart, throwaway session
     check_herdr_focus.py  # enter focuses the right pane, idle folded, throwaway session
-    check_claude_context.py, check_copilot_context.py  # context % vs live statuslines
+    check_claude_context.py, check_copilot_context.py  # estimate vs statusline cache
+    context_check.py      # their shared code
 ```
 
 ## Steps
@@ -555,20 +598,20 @@ drover/
    SVG snapshots.
 7. **herdr events** (done): `events.subscribe` on top of the poll; reconnects after a
    herdr restart; an untested protocol gives a warning, not an error.
-8. **Exact Claude context** (P1, right after step 3): statusline cache file, done as a
-   separate small change in private-claude-repo. Opt-in: the statusline only writes the file when
-   `~/.cache/drover/claude/` exists, so teammates without drover are unaffected. The
-   README (step 9) repeats the opt-in.
+8. **Exact Claude context** (P1, right after step 3): read the statusline cache file
+   (written by `drover statusline` since step 13). Opt-in: only a statusline that runs
+   the writer creates the file. The README (step 9) documents it.
 9. **herdr plugin manifest** and README (done): install, keys, config, data sources;
    the "Done when" check below.
-10. **Exact Copilot context** (done, drover-yjc.12): the same opt-in cache, written by
-    the private-copilot-repo statusline (TICKET) to `~/.cache/drover/copilot/`, read with the
-    Claude cache code.
+10. **Exact Copilot context** (done, drover-yjc.12): the same opt-in cache in
+    `~/.cache/drover/copilot/`, read with the Claude cache code.
 11. **Claude workflow runs** (done, drover-yjc.10): workflow agents from the run journal
     and run file, grouped under their run in the detail panel; fixture
     `claude/…c1f0` plus `claude-workflow-end/`.
 12. **Prune the statusline caches** (done, drover-yjc.11): drover deletes cache files
     older than 7 days at startup (see "Cache pruning" in the Claude section).
+13. **Statusline writer** (done, drover-col.1): `drover statusline`, see "Statusline
+    writer"; fixtures `statusline/claude.json` and `statusline/copilot.json`.
 
 ## Done when
 
@@ -608,8 +651,8 @@ Checked 2026-12-10 (step 9), all pass, live session with 47 agents (3 not idle):
 - **Internal formats change.** Claude and Copilot session files are undocumented. Keep
   the parsing in the adapters, skip unknown events, and show "?" rather than crash.
 - **Context numbers** are estimates unless the user opts in to the statusline cache
-  (steps 8 and 10), which needs the private statuslines and a refresh within the last 60 s.
-  Mark estimates as such. Teammates without the private statuslines always get estimates.
+  (steps 8, 10 and 13), which needs `drover statusline` as the statusline command and a
+  refresh within the last 60 s. Mark estimates as such. Without it, drover estimates.
 - **Large transcripts**: tail-only first read and byte offsets keep this cheap; test
   with the largest local transcript.
 - **herdr API changes** (protocol 22 today): pin `min_herdr_version` in the plugin

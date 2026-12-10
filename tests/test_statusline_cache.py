@@ -55,8 +55,8 @@ def test_deletes_json_files_older_than_seven_days_and_keeps_newer_ones(tmp_path)
 def test_keeps_everything_that_is_not_a_session_file(tmp_path):
     month = timedelta(days=30)
     kept = {
-        put(tmp_path / f".{SID.format(1)}.Ab12Cd", month).name,  # private-claude-repo temp file
-        put(tmp_path / f".{SID.format(2)}.4242", month).name,  # private-copilot-repo temp file
+        put(tmp_path / f".{SID.format(1)}.Ab12Cd", month).name,  # a writer's temp file
+        put(tmp_path / f".{SID.format(2)}.4242", month).name,  # another writer's temp file
         put(tmp_path / ".hidden.json", month).name,
         put(tmp_path / "notes.txt", month).name,
         put(tmp_path / "data.json.bak", month).name,

@@ -8,7 +8,7 @@ Format notes are in PLAN.md ("Data sources / Claude Code"). In short:
   `usage`. A `compact_boundary` after it replaces that with `compactMetadata.postTokens`.
   The window size is not in the transcript; it comes from `windows.toml`, so the
   context is marked estimated.
-- Exact context instead, when the private statusline writes it (opt-in): a
+- Exact context instead, when `drover statusline claude` writes it (opt-in): a
   `~/.cache/drover/claude/<session_id>.json` younger than 60 s wins over the estimate.
 - Title from the latest `ai-title` entry; cwd and branch from the latest entry that has
   them.

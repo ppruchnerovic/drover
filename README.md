@@ -9,7 +9,7 @@ last. Idle agents fold into one line, so the ones that need you come first.
 drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    12:04:31
  ST  AGENT    PROJECT / BRANCH            MODEL      CONTEXT          SUB  FOR    ACTIVITY
  ●   claude   ai-talks-universe  main     opus-5.5   ████████░░  81%  2/5  4m12   Agent: Transcript research…
- ✓   claude   private-claude-repo  TICKET        opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
+ ✓   claude   drover  feat/statusline     opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
  ·   42 idle  (i to show)
 ```
 
@@ -50,6 +50,7 @@ uses that pane's herdr session (`$HERDR_SOCKET_PATH`); elsewhere the default ses
 drover                    # the TUI
 drover snapshot           # the agents once, as a table
 drover snapshot --json    # the same as JSON, for scripts
+drover statusline claude  # statusline command that saves the exact context, see below
 ```
 
 ## Keys
@@ -82,29 +83,76 @@ panel still shows it) and shortens the context bar; below about 65 it shows the 
 By default drover estimates the context % (`~` before the % marks an estimate). Claude
 Code transcripts record the tokens in use but not the size of the context window, so
 drover takes the window from the model; for Copilot CLI it uses the last usage record
-in `events.jsonl`, which runs up to about 1.5 points below what the CLI shows. The private
-statuslines get the exact numbers from their agent and can hand them to drover. To opt
-in, create the directory for each agent kind you use:
+in `events.jsonl`, which runs up to about 2 points below what the CLI shows.
 
-```bash
-mkdir -p ~/.cache/drover/claude    # Claude Code: private-claude-repo statusline/statusline-command.sh
-mkdir -p ~/.cache/drover/copilot   # Copilot CLI: private-copilot-repo scripts/statusline.sh
+Both CLIs pass the exact numbers to their statusline command. `drover statusline` saves
+them for drover: make it the statusline command and put your own statusline command, if
+you have one, after `--`. Claude Code, in `~/.claude/settings.json`:
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "drover statusline claude -- ~/.claude/statusline.sh",
+  "refreshInterval": 15
+}
 ```
 
-From then on the statusline writes `~/.cache/drover/<kind>/<session_id>.json` on every
-refresh (about every 15 s), and drover shows the exact numbers for sessions whose file
-is under a minute old; otherwise it falls back to the estimate. Without the directory
-the statusline writes nothing, so nobody who does not use drover is affected. You can
-also turn it on or off per environment with `DROVER_STATUSLINE_CACHE=1` or `=0` where
-the statusline runs. `$XDG_CACHE_HOME` is respected. The Copilot writer needs an
-private-copilot-repo checkout that includes TICKET.
+Copilot CLI, in `~/.copilot/settings.json`:
 
-The statuslines never delete these files (one of about 160 bytes per session). drover
-does: each start (the TUI and `drover snapshot`) deletes the `<session_id>.json` files
-in those two directories that were last written more than 7 days ago. Anything else
-there (other files, temp files, directories, symlinks) is left alone, and a problem
+```json
+"statusLine": {
+  "type": "command",
+  "command": "drover statusline copilot -- ~/.copilot/statusline.sh",
+  "refreshInterval": 15
+}
+```
+
+On every refresh it reads the JSON the CLI pipes in, writes
+`~/.cache/drover/<kind>/<session_id>.json` (`$XDG_CACHE_HOME` respected), then runs your
+command with the same input and passes its output and exit code through, so your
+statusline looks as before. It adds about 35 ms per refresh. Without a command it
+prints the model and the context %, e.g. `Opus 5.5 · 28%`. Problems with the cache
+never break the statusline. If Copilot CLI does not show the statusline, check that
+`footer.showCustom` is not off (the version tested, 1.0.124, also had `"experimental":
+true`).
+
+drover shows the exact numbers for sessions whose file is under a minute old and falls
+back to the estimate otherwise. The CLIs redraw the statusline when something changes;
+`"refreshInterval": 15` also redraws it every 15 s while the agent is idle, which keeps
+the file fresh.
+
+Nothing in the statusline deletes these files (one of about 160 bytes per session).
+drover does: each start (the TUI and `drover snapshot`) deletes the `<session_id>.json`
+files in those two directories that were last written more than 7 days ago. Anything
+else there (other files, temp files, directories, symlinks) is left alone, and a problem
 with the directories never stops drover. A file is only used while it is under a minute
 old, so nothing is lost; the 7 days are not a setting.
+
+### The cache file, for other statusline writers
+
+Any statusline can feed drover by writing the file itself. Path:
+`$XDG_CACHE_HOME/drover/<kind>/<session_id>.json` (default `~/.cache/drover/`), where
+`<kind>` is `claude` or `copilot` and `<session_id>` is the payload's `session_id`
+(letters, digits, `_` and `-`, starting with a letter or digit). Content, one JSON
+object:
+
+```json
+{"session_id":"…","model":"claude-opus-5-5","context_window_size":1000000,"used_percentage":4.4,"tokens":44103,"ts":1796938595}
+```
+
+| Field                 | Claude Code payload                          | Copilot CLI payload                             |
+| --------------------- | -------------------------------------------- | ----------------------------------------------- |
+| `model`               | `model.id`                                   | `model.id`                                      |
+| `context_window_size` | `context_window.context_window_size`         | `context_window.displayed_context_limit`        |
+| `used_percentage`     | `context_window.used_percentage`             | `context_window.current_context_used_percentage` |
+| `tokens`              | `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of `context_window.current_usage` (null before the first response) | `context_window.current_context_tokens` |
+| `ts`                  | when the file was written, epoch seconds     | the same                                        |
+
+drover uses a file when `ts` is under 60 s old and `context_window_size` and `tokens`
+are integers. Copilot's `context_window.context_window_size` and `used_percentage` are
+session totals, not the context window: do not use them. Write a temp file in the same
+directory whose name starts with `.` and rename it over the `.json`, so drover never
+reads half a file and its pruning leaves the temp file alone.
 
 ## Configuration
 
@@ -176,6 +224,7 @@ uv run ruff check && uv run ruff format --check
 ```
 
 `PLAN.md` is the design document. `tools/` holds live checks: `check_claude_context.py`
-and `check_copilot_context.py` compare drover's context % with the statuslines;
+and `check_copilot_context.py` compare drover's context estimate with the exact numbers
+`drover statusline` saves;
 `check_herdr_events.py` and `check_herdr_focus.py` start a throwaway herdr session to
 time status changes and test enter → focus.

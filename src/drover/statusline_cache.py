@@ -1,12 +1,13 @@
 """Exact context from the statusline caches (opt-in, see PLAN.md "Exact context").
 
-The private-claude-repo and private-copilot-repo statuslines receive the exact context numbers from their
-agent and, when the user opts in, write them on every refresh to
+A statusline receives the exact context numbers from its agent. `drover statusline`
+(`drover.statusline`), set as the statusline command, writes them on every refresh to
 `$XDG_CACHE_HOME/drover/<kind>/<session_id>.json` (default `~/.cache/drover/<kind>/`):
 `session_id`, `model`, `context_window_size`, `used_percentage`, `tokens` and `ts` (epoch
-seconds). Both write the same fields; an adapter prefers a fresh file over its estimate.
+seconds). Any other writer of the same format works too; an adapter prefers a fresh file
+over its estimate.
 
-Nothing in the statuslines deletes these files (one per session, ~160 bytes), and they
+Nothing in the statusline deletes these files (one per session, ~160 bytes), and it
 must stay fast, so drover prunes them when it starts (`prune_statusline_caches`).
 """
 
@@ -21,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from drover import statusline
 from drover.model import ContextUsage
 
 log = logging.getLogger(__name__)
@@ -29,12 +31,11 @@ CACHE_MAX_AGE = timedelta(seconds=60)
 # Cache files older than this are deleted at startup. A file is only used while it is
 # under a minute old, and a live statusline rewrites it every 15 s.
 PRUNE_AFTER = timedelta(days=7)
-CACHE_KINDS = ("claude", "copilot")
+CACHE_KINDS = statusline.KINDS
 
 
 def default_cache_dir(kind: str) -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
-    return Path(base) / "drover" / kind
+    return Path(statusline.default_cache_dir(kind))
 
 
 def read_statusline_cache(
@@ -85,8 +86,8 @@ def prune_statusline_cache(directory: Path, now: float, max_age: timedelta = PRU
     `max_age` before `now` (epoch seconds); the number deleted.
 
     Only regular files named `<session_id>.json` qualify: no directories, symlinks, other
-    names, or the statuslines' temp files (`.<session_id>.<suffix>`). A file that is being
-    written is safe: the statuslines write a temp file and rename it over the `.json`, so
+    names, or the writers' temp files (`.<session_id>.<suffix>`). A file that is being
+    written is safe: the writers write a temp file and rename it over the `.json`, so
     a `.json` that is replaced after its age was checked is new and its stat is fresh. A
     missing directory (not opted in) deletes nothing; other errors are logged once per
     directory and skipped.
