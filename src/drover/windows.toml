@@ -1,0 +1,18 @@
+# Default context-window size per model, in tokens. drover uses it when the session
+# files do not say how big the window is, and marks the result as estimated.
+#
+# Keys match a model ID exactly or as a prefix (the longest matching key wins), so
+# "claude-opus-5" also covers "claude-opus-5-5". Add or override entries in
+# ~/.config/drover/config.toml under [windows].
+#
+# Claude Code values checked against live statuslines on 2026-12-10 (Opus 5.5,
+# Fable 5.1 and 5.2 all report a 1M window). The others are best guesses.
+
+[claude]
+"claude-opus-5" = 1_000_000
+"claude-fable-5" = 1_000_000
+"claude-sonnet-5" = 1_000_000
+"claude-haiku-5" = 200_000
+"claude-opus-4" = 200_000
+"claude-sonnet-4" = 200_000
+"claude-haiku-4" = 200_000

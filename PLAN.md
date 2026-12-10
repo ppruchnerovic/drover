@@ -50,7 +50,13 @@ herdr (socket / CLI) ──► HerdrSource ──┐
 - **Adapters** (one per agent kind) take a herdr session ID and return details. They
   read session files incrementally: remember the byte offset per file, and on the
   first read only parse the tail (last ~2 MB) to rebuild state, since some
-  transcripts are large.
+  transcripts are large. Interface (`adapters/base.py`, step 3):
+  `Adapter.read(session_id, now=None) -> SessionDetails | None`, one instance per kind
+  kept for the app's life, never raises (errors are logged and give None);
+  `forget(session_id)` drops state for sessions that went away. `SessionDetails` (in
+  `model.py`) holds the adapter's half of `AgentRow`: title, cwd, branch, model,
+  context, subagents, activity, recent_tools, updated_at. `jsonl.JsonlTail` does the
+  offset/tail reading for every adapter.
 - **Collector** merges the herdr data with adapter details into `AgentRow` objects and
   refreshes adapters only for files whose mtime changed. Idle agents are refreshed
   rarely (every 30 s).
@@ -119,14 +125,18 @@ class AgentRow:
 - Model: `message.model` of the last assistant entry, skipping `<synthetic>`.
 - Context used: the `message.usage` of the last main-thread assistant entry,
   `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`. This is the
-  same formula the private statusline and `/context` use. One API response is written as
+  same formula the private statusline and `/context` use (checked 2026-12-10 against 23 live
+  statuslines: largest difference 0.5 points, the statusline's rounding). A `system`
+  entry with `subtype: compact_boundary` after it replaces the value with
+  `compactMetadata.postTokens` until the next assistant entry. One API response is written as
   several assistant entries (one per content block) with the same `message.id` and the
   same `usage`, so dedupe by `message.id` before summing anything.
 - Title: the latest `ai-title` entry (`aiTitle`); fall back to herdr's terminal title.
 - Window size (checked): not in the transcript. `api-request` entries carry
   `params.model` (e.g. `claude-opus-5-5`, no `[1m]` suffix) and `betas`, but no
   context-window size or 1M beta. So: model → window table (`windows.toml`,
-  user-overridable), marked as estimated, until step 8 gives the exact value.
+  user-overridable), marked as estimated, until step 8 gives the exact value. Live
+  statuslines on 2026-12-10 show a 1M window for Opus 5.5, Fable 5.1 and Fable 5.2.
 - Exact context (optional, step 8): the private statusline already receives
   `context_window.context_window_size` and `used_percentage`. It can also write them to
   `~/.cache/drover/claude/<session_id>.json`, and drover prefers that file when it is
@@ -140,12 +150,24 @@ class AgentRow:
   killed or its session died (8 such cases since the flag appeared on 2026-10-15). For
   background subagents the parent transcript gets a `queue-operation` entry whose
   `content` is a `<task-notification>` with `<task-id>` (the agent ID), `<tool-use-id>`
-  and `<status>` `completed` or `failed` (378 / 36 locally). Rules:
-  `failed` if the notification says failed; `done` if `finished` is true; `running` if
-  `finished` is absent and the subagent jsonl changed in the last 30 minutes;
-  otherwise `unknown` (stale: killed or the session ended).
+  and `<status>` `completed` or `failed` (378 / 36 locally). Rechecked 2026-12-10 over
+  all local transcripts: statuses are `completed`, `failed`, `killed` and `stopped`
+  (6971 / 418 / 44 / 6), and the same notification also appears as the string content
+  of a main-thread `user` message (read both). Rules: `failed` if the notification says
+  failed, killed or stopped; `done` if `finished` is true or the notification says
+  completed; `running` if `finished` is absent and the subagent jsonl changed in the
+  last 30 minutes (`[subagents] stale_minutes` in the config); otherwise `unknown`
+  (stale: killed or the session ended).
+- Not covered yet: workflow subagents live one level deeper, in
+  `<session_id>/subagents/workflows/wf_<id>/agent-<id>.{jsonl,meta.json}` (880 locally).
+  Phase 1 lists only `subagents/agent-*`.
 - Activity: last `tool_use` block in the main thread → `"<name>: <short input>"`
-  (Bash command, file path, Agent description), truncated.
+  (Bash command, file path relative to cwd, Agent description), truncated to 80
+  characters. Recent tools: the last 5.
+- Cost (measured 2026-12-10): the first read of the largest local transcript (40 MB,
+  26 subagents) takes ~90 ms, of which the 2 MB transcript tail is ~2 ms and the rest
+  the subagent files; a read with nothing changed takes 0.2 ms. All 23 live Claude
+  sessions: 193 ms on the first pass, 0.6 ms after.
 
 ### Copilot CLI
 
@@ -215,8 +237,9 @@ drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    
   (`placement = "split"`, runs `drover`, keeps the pane open on a crash so the error
   can be read) and one `[[actions]]` "drover: open". Link it with `herdr plugin link`
   during development.
-- Config: `~/.config/drover/config.toml` (refresh intervals, colour thresholds, extra
-  model windows).
+- Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes` and
+  `[windows]` (extra model windows) so far; refresh intervals and colour thresholds
+  come with the collector and UI.
 
 ## Layout
 
@@ -228,10 +251,12 @@ drover/
   src/drover/
     __main__.py, cli.py
     model.py
+    config.py             # ~/.config/drover/config.toml
     herdr.py              # snapshot + event subscription, focus
     collector.py
     jsonl.py              # incremental tail reader
     windows.toml          # default model → context window
+    windows.py            # window lookup (exact key or longest prefix)
     adapters/base.py, claude.py, copilot.py
     ui/app.py, ui/table.py, ui/detail.py, ui/app.tcss
   tests/
