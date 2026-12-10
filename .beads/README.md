@@ -1,81 +1,26 @@
-# Beads - AI-Native Issue Tracking
+# Beads
 
-Welcome to Beads! This repository uses **Beads** for issue tracking - a modern, AI-native tool designed to live directly in your codebase alongside your code.
+This directory belongs to [beads](https://github.com/gastownhall/beads) (`bd`), the
+issue tracker the maintainer uses for their own work on drover. You do not need it to
+contribute: use GitHub Issues and pull requests, as described in
+[`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
-## What is Beads?
+- `issues.jsonl` is a read-only export of the issues, kept in git so their state is
+  visible without `bd`. The issues themselves live in a local Dolt database
+  (`embeddeddolt/`, not in git).
+- `config.yaml` and `metadata.json` configure `bd` for this repository.
 
-Beads is issue tracking that lives in your repo, making it perfect for AI coding agents and developers who want their issues close to their code. No web UI required - everything works through the CLI and integrates seamlessly with git.
+The Dolt database is never pushed: beads' Dolt sync would store all of it under
+`refs/dolt/` on the git remote and publish it, the maintainer's memories included. Do
+not push `refs/dolt/*`.
 
-**Learn more:** [github.com/steveyegge/beads](https://github.com/steveyegge/beads)
-
-## Quick Start
-
-### Essential Commands
-
-```bash
-# Create new issues
-bd create "Add user authentication"
-
-# View all issues
-bd list
-
-# View issue details
-bd show <issue-id>
-
-# Update issue status
-bd update <issue-id> --claim
-bd update <issue-id> --status done
-
-# Sync with Dolt remote
-bd dolt push
-```
-
-### Working with Issues
-
-Issues in Beads are:
-- **Git-native**: Stored in Dolt database with version control and branching
-- **AI-friendly**: CLI-first design works perfectly with AI coding agents
-- **Branch-aware**: Issues can follow your branch workflow
-- **Sync-ready**: Uses Dolt remotes for backup and team sharing
-
-## Why Beads?
-
-✨ **AI-Native Design**
-- Built specifically for AI-assisted development workflows
-- CLI-first interface works seamlessly with AI coding agents
-- No context switching to web UIs
-
-🚀 **Developer Focused**
-- Issues live in your repo, right next to your code
-- Works offline, syncs when you push
-- Fast, lightweight, and stays out of your way
-
-🔧 **Git Integration**
-- Dolt-native sync via bd dolt push / bd dolt pull
-- Branch-aware issue tracking
-- Dolt-native three-way merge resolution
-
-## Get Started with Beads
-
-Try Beads in your own projects:
+With `bd` installed:
 
 ```bash
-# Install Beads
-curl -sSL https://raw.githubusercontent.com/steveyegge/beads/main/scripts/install.sh | bash
-
-# Initialize in your repo
-bd init
-
-# Create your first issue
-bd create "Try out Beads"
+bd ready                # find available work
+bd show <issue-id>      # view issue details
+bd update <id> --claim  # claim work
+bd close <id>           # complete work
 ```
 
-## Learn More
-
-- **Documentation**: [github.com/steveyegge/beads/docs](https://github.com/steveyegge/beads/tree/main/docs)
-- **Quick Start Guide**: Run `bd quickstart`
-- **Examples**: [github.com/steveyegge/beads/examples](https://github.com/steveyegge/beads/tree/main/examples)
-
----
-
-*Beads: Issue tracking that moves at the speed of thought* ⚡
+[`AGENTS.md`](../AGENTS.md) has the rest of the workflow.
