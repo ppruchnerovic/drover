@@ -1,0 +1,57 @@
+#top {
+    height: 1;
+    padding: 0 1;
+}
+
+#summary {
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#clock {
+    width: auto;
+    color: $text-muted;
+}
+
+#error {
+    display: none;
+    height: auto;
+    padding: 0 1;
+    color: $text-error;
+    background: $error-muted;
+}
+
+#error.shown {
+    display: block;
+}
+
+#agents {
+    height: 1fr;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    border-top: solid $surface-lighten-2;
+}
+
+#detail {
+    height: auto;
+    max-height: 50%;
+    border-top: solid $surface-lighten-2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#detail.hidden {
+    display: none;
+}
+
+#filter {
+    display: none;
+    height: 1;
+    border: none;
+    padding: 0 1;
+}
+
+#filter.shown {
+    display: block;
+}

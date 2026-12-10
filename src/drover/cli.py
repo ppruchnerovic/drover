@@ -72,9 +72,18 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_tui() -> int:
+    # Imported here so that `drover snapshot` does not load Textual.
+    from drover.ui.app import run
+
+    return run()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="drover", description="Overview of the coding agents running in herdr."
+        prog="drover",
+        description="Overview of the coding agents running in herdr. "
+        "Without a command it starts the TUI.",
     )
     parser.add_argument("--version", action="version", version=f"drover {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -87,8 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command is None:
-        print("drover: TUI not built yet; try `drover snapshot`", file=sys.stderr)
-        return 0
+        return run_tui()
     try:
         return args.func(args)
     except BrokenPipeError:

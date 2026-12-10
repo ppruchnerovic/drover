@@ -1,7 +1,7 @@
-"""Read live agent state from herdr.
+"""Read live agent state from herdr, and focus an agent's pane.
 
 Phase 1 step 1 uses `herdr api snapshot` as a subprocess. Event subscription over the
-API socket comes in step 7.
+API socket comes in step 7. `focus` is the only action drover takes in herdr.
 """
 
 from __future__ import annotations
@@ -110,3 +110,24 @@ def parse_snapshot(response: dict[str, Any]) -> HerdrSnapshot:
 
 def snapshot(timeout: float = 5.0) -> HerdrSnapshot:
     return parse_snapshot(run_snapshot(timeout))
+
+
+def focus(pane_id: str, timeout: float = 5.0) -> None:
+    """Make herdr show an agent's pane: `herdr agent focus <pane_id>`."""
+    if not pane_id or pane_id.startswith("-"):
+        raise HerdrError(f"not a pane ID: {pane_id!r}")
+    try:
+        proc = subprocess.run(
+            ["herdr", "agent", "focus", pane_id],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise HerdrError("herdr is not installed or not on PATH") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HerdrError(f"herdr agent focus timed out after {timeout}s") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
+        raise HerdrError(f"herdr agent focus {pane_id} failed: {detail}")

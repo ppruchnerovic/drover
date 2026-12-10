@@ -1,0 +1,404 @@
+"""The Textual UI, driven with Textual's pilot over the fixture sessions."""
+
+import dataclasses
+from datetime import timedelta
+
+import pytest
+from conftest import NOW, fixture_snapshot
+from rich.text import Text
+from textual.widgets import Input, Static
+
+from drover import cli
+from drover.collector import Collector
+from drover.config import Config
+from drover.herdr import HerdrError
+from drover.model import ContextUsage, Subagent
+from drover.ui import app as ui_app
+from drover.ui.app import DroverApp, summary_text
+from drover.ui.detail import MAX_SUBAGENTS, DetailPanel, subagent_lines
+from drover.ui.table import (
+    FOLD_KEY,
+    MIN_ACTIVITY_WIDTH,
+    AgentTable,
+    context_cell,
+    fit,
+    fold_cells,
+    table_lines,
+)
+
+# No poll during a test: the tests ask for every refresh themselves.
+CONFIG = Config(poll_seconds=3600)
+COPILOT, CLAUDE = "wFC:p1", "wBQ:p1"  # the blocked and the working fixture agent
+IDLE = ["w6K:p1", "w6G:p1", "wGH:p1"]
+
+
+class Source:
+    """A herdr whose answer the test can change."""
+
+    def __init__(self):
+        self.snap = fixture_snapshot()
+        self.error: Exception | None = None
+
+    def __call__(self):
+        if self.error:
+            raise self.error
+        return self.snap
+
+    def set_status(self, pane_id, status):
+        agents = [
+            dataclasses.replace(a, status=status) if a.pane_id == pane_id else a
+            for a in self.snap.agents
+        ]
+        self.snap = dataclasses.replace(self.snap, agents=agents)
+
+
+class RecordingCollector(Collector):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.forced: list[bool] = []
+
+    def refresh(self, now=None, force=False):
+        self.forced.append(force)
+        return super().refresh(now, force)
+
+
+@pytest.fixture
+def source():
+    return Source()
+
+
+@pytest.fixture
+def app(adapters, source):
+    collector = RecordingCollector(adapters=adapters, source=source, config=CONFIG)
+    focused: list[str] = []
+    app = DroverApp(collector=collector, config=CONFIG, clock=lambda: NOW, focus=focused.append)
+    app.focus_calls = focused
+    return app
+
+
+async def settle(pilot):
+    """Wait for the refresh and focus workers, then for the screen."""
+    await pilot.app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+def table(app) -> AgentTable:
+    return app.query_one(AgentTable)
+
+
+def detail(app) -> str:
+    return app.query_one(DetailPanel).text.plain
+
+
+def static(app, selector) -> str:
+    return str(app.query_one(selector, Static).render())
+
+
+# Cells
+
+
+def style_of(text: Text, index: int) -> str:
+    return next(str(span.style) for span in text.spans if span.start <= index < span.end)
+
+
+@pytest.mark.parametrize(
+    ("used", "exact", "plain", "colour"),
+    [
+        (810_000, True, "████████░░   81%", "yellow"),
+        (280_000, False, "███░░░░░░░  ~28%", "green"),
+        (40_000, True, "░░░░░░░░░░    4%", "green"),
+        (599_000, True, "██████░░░░   60%", "green"),  # 59.9 %: the colour is not rounded
+        (600_000, True, "██████░░░░   60%", "yellow"),
+        (850_000, False, "█████████░  ~85%", "red"),
+        (1_200_000, True, "██████████  120%", "red"),
+    ],
+)
+def test_context_cell(used, exact, plain, colour):
+    cell = context_cell(ContextUsage(used, 1_000_000, exact), Config())
+    assert cell.plain == plain
+    assert style_of(cell, len(plain) - 1) == colour
+
+
+def test_context_cell_thresholds_come_from_config():
+    config = Config(context_yellow_percent=10, context_red_percent=20)
+    assert style_of(context_cell(ContextUsage(150, 1000, True), config), 0) == "yellow"
+    assert style_of(context_cell(ContextUsage(200, 1000, True), config), 0) == "red"
+
+
+def test_context_cell_without_window_or_data():
+    assert context_cell(ContextUsage(38_000, None, False), Config()).plain == "38k tok"
+    assert context_cell(None, Config()).plain == "—"
+
+
+def test_fit_clips_project_and_activity_only():
+    def line(project, activity):
+        cells = ["●", "claude", project, "opus-5.5", "█" * 16, "1/5", "≥4m12", activity]
+        return ("p", tuple(Text(c) for c in cells))
+
+    lines = [line("project  " + "b" * 40, "Bash: " + "x" * 74)]
+    for width in (200, 120, 100, 86):
+        (_, cells), *_ = fit(lines, width)
+        total = sum(c.cell_len + 2 for c in cells)
+        assert total <= width, width
+        assert [c.plain for c in cells[3:7]] == ["opus-5.5", "█" * 16, "1/5", "≥4m12"]
+    assert cells[2].plain.endswith("…") and cells[7].plain.endswith("…")
+    assert fit(lines, 200)[0][1][7].plain == "Bash: " + "x" * 74
+    # Too narrow for everything: the activity keeps its minimum and runs off the edge.
+    assert fit(lines, 40)[0][1][7].cell_len == MIN_ACTIVITY_WIDTH
+    assert fit(lines, 0) == lines
+
+
+def test_fold_line_fits_the_narrowest_project_column():
+    assert [c.plain for c in fold_cells(42, False)[:3]] == ["·", "42 idle", "(i to show)"]
+    assert fold_cells(1, True)[2].plain == "(i to hide)"
+
+
+def test_summary_text(adapters):
+    rows = Collector(adapters=adapters, source=fixture_snapshot, config=CONFIG).refresh(NOW)
+    assert summary_text(rows).plain == "drover  ● 1 working  ▲ 1 blocked  ✓ 0 done  · 3 idle"
+    rows[0].status = "strange"
+    assert summary_text(rows).plain.endswith("· 3 idle  ? 1 unknown")
+    assert summary_text(None).plain == "drover  loading…"
+
+
+def test_subagent_lines_cap(adapters):
+    def sub(i, state):
+        started = NOW - timedelta(minutes=i)
+        return Subagent(
+            f"a{i}", f"task {i}", "general-purpose", "claude-opus-5-5", state, 38_000, started
+        )
+
+    subagents = [sub(i, "done") for i in range(8)] + [sub(9, "running"), sub(10, "failed")]
+    lines = [line.plain for line in subagent_lines(subagents, NOW)]
+    assert len(lines) == MAX_SUBAGENTS + 1
+    assert " ".join(lines[0].split()) == "● general-purpose task 9 opus-5.5 38k tok 9m00"
+    assert lines[1].split()[0] == "✗" and lines[1].endswith("failed")
+    assert lines[2].split()[:4] == ["✓", "general-purpose", "task", "0"]  # the newest done one
+    assert lines[-1].strip() == "+ 4 more: 4 done"
+
+
+# The app
+
+
+async def test_table_folds_idle_agents(app):
+    async with app.run_test(size=(140, 30)) as pilot:
+        assert static(app, "#summary") == "drover  loading…"
+        await settle(pilot)
+        assert static(app, "#summary") == "drover  ● 1 working  ▲ 1 blocked  ✓ 0 done  · 3 idle"
+        assert table(app).keys == [COPILOT, CLAUDE, FOLD_KEY]
+        copilot, claude, fold = table(app).plain_lines()
+        assert copilot.split()[:4] == ["▲", "copilot", "project", "feature-x"]
+        assert "░░░░░░░░░░   ~5%" in copilot and "0/2" in copilot and "≥0s" in copilot
+        assert claude.split()[:2] == ["●", "claude"]
+        assert "opus-5.5" in claude and "1/5" in claude and "Bash: REDACTED" in claude
+        assert fold == "·  3 idle  (i to show)"
+
+        await pilot.press("i")
+        assert table(app).keys == [COPILOT, CLAUDE, FOLD_KEY, *IDLE]
+        assert table(app).plain_lines()[2] == "·  3 idle  (i to hide)"
+        assert table(app).selected_key == COPILOT  # the cursor stays on its agent
+        await pilot.press("i")
+        assert table(app).keys == [COPILOT, CLAUDE, FOLD_KEY]
+
+
+async def test_enter_focuses_the_selected_pane(app):
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        await pilot.press("enter")
+        await settle(pilot)
+        assert app.focus_calls == [COPILOT]
+        await pilot.press("down", "enter")
+        await settle(pilot)
+        assert app.focus_calls == [COPILOT, CLAUDE]
+        # On the fold line Enter unfolds instead; then it works on an idle agent.
+        await pilot.press("down", "enter")
+        await settle(pilot)
+        assert app.focus_calls == [COPILOT, CLAUDE]
+        assert table(app).keys[3:] == IDLE
+        await pilot.press("down", "enter")
+        await settle(pilot)
+        assert app.focus_calls == [COPILOT, CLAUDE, IDLE[0]]
+
+
+async def test_focus_failure_is_reported(app):
+    def fail(pane_id):
+        raise HerdrError(f"herdr agent focus {pane_id} failed: no such pane")
+
+    app.focus_pane = fail
+    async with app.run_test(size=(140, 30), notifications=True) as pilot:
+        await settle(pilot)
+        await pilot.press("enter")
+        await settle(pilot)
+        (note,) = app._notifications
+        assert "no such pane" in note.message and note.severity == "error"
+        assert app.is_running
+
+
+async def test_detail_panel(app):
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        lines = detail(app).splitlines()
+        head = ' project  feature-x · "Example session" · workspace-4 / 1 · pane '
+        assert lines[0] == head + COPILOT
+        assert lines[1].startswith(" ▲ blocked ≥0s · copilot opus-5.5 · context ~5% 47k/1.0M")
+        assert "last write 5m00 ago" in lines[1]
+        assert lines[2] == " Subagents  0 running / 2"
+        assert lines[-1].startswith(" Recent tools: ")
+
+        await pilot.press("down")
+        await pilot.pause()
+        lines = detail(app).splitlines()
+        assert lines[0].endswith(f"· pane {CLAUDE}")
+        assert lines[2] == " Subagents  1 running / 5"
+        symbols = [line.split()[0] for line in lines[3:8]]
+        assert symbols == ["●", "✗", "✓", "✓", "✓"]
+        assert lines[3].split()[1] == "general-purpose" and "tok" in lines[3]
+        assert lines[4].endswith("failed")
+
+        await pilot.press("down")
+        await pilot.pause()
+        assert detail(app) == " 3 idle agents: 3 claude · i or enter to show them"
+
+        panel = app.query_one(DetailPanel)
+        assert panel.display
+        await pilot.press("space")
+        assert not panel.display
+        await pilot.press("space")
+        assert panel.display
+
+
+async def test_r_forces_a_refresh(app):
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        assert app.collector.forced == [False]
+        await pilot.press("r")
+        await settle(pilot)
+        assert app.collector.forced == [False, True]
+
+
+async def test_poll_picks_up_changes_and_the_cursor_follows(app, source):
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        await pilot.press("down")
+        assert table(app).selected_key == CLAUDE
+        source.set_status(COPILOT, "idle")
+        source.set_status(IDLE[2], "done")
+        app.request_refresh()  # what the poll timer calls
+        await settle(pilot)
+        assert table(app).keys == [CLAUDE, IDLE[2], FOLD_KEY]
+        assert table(app).selected_key == CLAUDE
+        assert static(app, "#summary") == "drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 3 idle"
+        assert table(app).plain_lines()[2] == "·  3 idle  (i to show)"
+
+        # The selected agent is gone: the cursor stays in place.
+        source.snap = dataclasses.replace(
+            source.snap, agents=[a for a in source.snap.agents if a.pane_id != CLAUDE]
+        )
+        app.request_refresh()
+        await settle(pilot)
+        assert table(app).keys == [IDLE[2], FOLD_KEY]
+        assert table(app).selected_key == IDLE[2]
+
+
+async def test_herdr_error_is_shown_and_clears(app, source):
+    source.error = HerdrError("herdr api snapshot failed: no server")
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        error = app.query_one("#error", Static)
+        assert error.display
+        assert static(app, "#error") == (
+            "herdr: herdr api snapshot failed: no server · retrying every 3600 s"
+        )
+        assert table(app).keys == []
+
+        source.error = None
+        await pilot.press("r")
+        await settle(pilot)
+        assert not error.display
+        assert table(app).keys == [COPILOT, CLAUDE, FOLD_KEY]
+
+        # A later failure keeps the rows; so does a bug in the collector.
+        source.error = HerdrError("gone")
+        await pilot.press("r")
+        await settle(pilot)
+        assert "herdr: gone · showing the last data" in static(app, "#error")
+        assert table(app).keys == [COPILOT, CLAUDE, FOLD_KEY]
+        source.error = ValueError("bug")
+        await pilot.press("r")
+        await settle(pilot)
+        assert "refresh failed: ValueError('bug')" in static(app, "#error")
+        assert app.is_running
+
+
+async def test_filter(app):
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        box = app.query_one("#filter", Input)
+        assert not box.display
+        await pilot.press("slash")
+        assert box.display and box.has_focus
+        # The app's keys are text here: i, r, q and space go into the box.
+        await pilot.press(*"copilot bl")
+        assert box.value == "copilot bl" and app.is_running
+        assert table(app).keys == [COPILOT]
+        await pilot.press("enter")
+        assert table(app).has_focus and box.display and app.focus_calls == []
+        await pilot.press("enter")
+        await settle(pilot)
+        assert app.focus_calls == [COPILOT]
+
+        await pilot.press("escape")
+        assert not box.display and box.value == ""
+        assert table(app).keys == [COPILOT, CLAUDE, FOLD_KEY]
+
+        # Idle agents that match stay folded.
+        await pilot.press("slash", *"claude", "enter")
+        assert table(app).keys == [CLAUDE, FOLD_KEY]
+        assert table(app).plain_lines()[1] == "·  3 idle  (i to show)"
+
+
+async def test_narrow_pane_has_no_horizontal_overflow(app):
+    async with app.run_test(size=(88, 24)) as pilot:
+        await settle(pilot)
+        await pilot.press("i")
+        await pilot.pause()
+        t = table(app)
+        assert t.virtual_size.width <= t.scrollable_content_region.width
+        assert "project  featur…" in t.plain_lines()[1]
+        await pilot.resize_terminal(160, 24)
+        await pilot.pause()
+        assert "project  feature-x" in t.plain_lines()[1]
+        assert t.virtual_size.width <= t.scrollable_content_region.width
+
+
+async def test_q_quits(app):
+    async with app.run_test() as pilot:
+        await settle(pilot)
+        await pilot.press("q")
+        await pilot.pause()
+        assert not app.is_running
+
+
+def test_table_lines_hide_idle_without_the_fold_when_none(adapters):
+    rows = Collector(adapters=adapters, source=fixture_snapshot, config=CONFIG).refresh(NOW)
+    busy = [r for r in rows if r.status != "idle"]
+    assert [key for key, _ in table_lines(busy, NOW, CONFIG, show_idle=False)] == [COPILOT, CLAUDE]
+    assert [key for key, _ in table_lines(rows, NOW, CONFIG, False, "no such")] == []
+
+
+# Starting it
+
+
+def test_drover_without_a_command_starts_the_tui(monkeypatch):
+    monkeypatch.setattr(ui_app, "run", lambda: 7)
+    assert cli.main([]) == 7
+
+
+def test_run_builds_the_app_from_the_user_config(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    (tmp_path / "drover").mkdir()
+    (tmp_path / "drover" / "config.toml").write_text("[refresh]\npoll_seconds = 2\n")
+    started = []
+    monkeypatch.setattr(DroverApp, "run", lambda self: started.append(self))
+    assert ui_app.run() == 0
+    assert started[0].config.poll_seconds == 2.0

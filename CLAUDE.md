@@ -67,6 +67,7 @@ uv sync                          # create .venv with dev dependencies
 uv run pytest -q                 # tests
 uv run ruff check                # lint
 uv run ruff format               # format (Python only; markdown is excluded)
+uv run drover                    # the TUI (needs a running herdr)
 uv run drover snapshot           # live herdr agents as a table
 uv run drover snapshot --json    # same, as JSON
 ```

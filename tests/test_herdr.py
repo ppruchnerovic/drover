@@ -75,3 +75,45 @@ def test_run_snapshot_errors(monkeypatch):
     monkeypatch.setattr(subprocess, "run", missing)
     with pytest.raises(herdr.HerdrError, match="not installed"):
         herdr.run_snapshot()
+
+
+def test_focus_runs_agent_focus(monkeypatch):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    herdr.focus("w1:p1")
+    assert calls == [["herdr", "agent", "focus", "w1:p1"]]
+
+
+def test_focus_errors(monkeypatch):
+    def failing(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, "", "no such pane\n")
+
+    monkeypatch.setattr(subprocess, "run", failing)
+    with pytest.raises(herdr.HerdrError, match="focus w1:p9 failed: no such pane"):
+        herdr.focus("w1:p9")
+
+    def missing(args, **kwargs):
+        raise FileNotFoundError("herdr")
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    with pytest.raises(herdr.HerdrError, match="not installed"):
+        herdr.focus("w1:p1")
+
+    def slow(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, 5)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    with pytest.raises(herdr.HerdrError, match="timed out"):
+        herdr.focus("w1:p1")
+
+
+@pytest.mark.parametrize("pane_id", ["", "--help"])
+def test_focus_refuses_what_is_not_a_pane_id(monkeypatch, pane_id):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("herdr was started"))
+    with pytest.raises(herdr.HerdrError, match="not a pane ID"):
+        herdr.focus(pane_id)

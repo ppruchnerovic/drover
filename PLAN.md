@@ -283,22 +283,52 @@ drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    
  ST  AGENT    PROJECT / BRANCH            MODEL      CONTEXT          SUB  FOR    ACTIVITY
  ●   claude   ai-talks-universe  main     opus-5.5   ████████░░  81%  2/5  4m12   Agent: Transcript research…
  ✓   claude   private-claude-repo  TICKET        opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
- ·   42 idle agents  (i to show)
+ ·   42 idle  (i to show)
 ──────────────────────────────────────────────────────────────────────────────────
  ai-talks-universe · "Beads tasks list status" · pane w8M:p1
  Subagents
    ● general-purpose  Transcript research: devoxx, ndc…   opus-5.5   38k tok  2m01
    ✓ Explore          Find talk index files              haiku-5.5   12k tok
- Recent tools: Bash: rg -l transcript … | Read talks/index.md | Agent: …
+ Recent tools: Agent: … | Read talks/index.md | Bash: rg -l transcript …
 ```
 
+Built in `src/drover/ui/` (step 6); what the sketch does not show:
+
 - Sorting: blocked, working, done (unseen), unknown, idle; within a group, longest in
-  state first.
-- Context bar colours: green < 60 %, yellow < 85 %, red above. Thresholds in config.
-  Estimated values get a `~` before the %.
-- Keys: `enter` focus pane, `i` show/hide idle, `/` filter, `space` toggle detail
-  panel, `r` refresh now, `q` quit.
-- No mouse-only or terminal-only features, so `textual serve` works later.
+  state first (the collector's order).
+- Idle agents fold into one line, which stays above them as a heading when `i` shows
+  them. The cursor stays on its agent when rows move or the table is refolded.
+- Context bar colours: green < 60 %, yellow < 85 %, red from there. Thresholds in
+  config (`[context] yellow_percent`, `red_percent`). Estimated values get a `~` before
+  the %; an unknown window shows the tokens only.
+- Keys: `enter` focus pane (on the fold line: show/hide idle), `i` show/hide idle, `/`
+  filter, `space` toggle detail panel, `r` refresh now including idle agents, `q` quit,
+  `j`/`k` as down/up.
+- Filter: `/` opens a one-line box; every word must be in the row's kind, status, cwd,
+  branch, title, model, workspace, tab, pane ID or activity. `enter` keeps the filter
+  and returns to the table, `esc` clears it. Idle agents that match stay folded.
+- Width: the project and activity columns share what the other columns leave and are
+  cut with `…`; the table never scrolls sideways. It fits from about 85 columns; a
+  narrower pane cuts off the right edge of the activity.
+- Detail panel: a line for where the agent is (project, branch, title, workspace / tab,
+  pane), one for its state (status and time, kind, model, context in tokens, time since
+  the last write), then the subagents (running first, then failed, unknown, done; at
+  most 6 lines and a "+ N more" count) and the recent tools on one line, newest first so
+  that a narrow panel cuts off the oldest. Subagents are a flat list: the session files
+  do not say which subagent started which. On the fold line it counts the idle agents
+  per kind.
+- Data: `Collector.refresh()` every `[refresh] poll_seconds` (5 s) in a thread, so the
+  first screen is drawn before the data is there; the clock and the times are redrawn
+  every second from the rows in memory. When herdr cannot be reached, a line under the
+  summary says so and the last rows stay; the next poll tries again.
+- Log records go to Textual's devtools console, not to the terminal.
+- No mouse-only or terminal-only features, so `textual serve` works (checked, see
+  below).
+- Measured 2026-12-10 against the live session (46 agents, 6 starts in a pty): first
+  screen after 0.16-0.21 s, first data after 0.53-0.66 s; 1.2 % of one core while
+  running. In a herdr pane: idle agents fold, and `enter` on another workspace's agent
+  made herdr focus that pane. Under `textual serve` (from `textual-dev`, not a
+  dependency) the app started, updated and took keys in a browser.
 
 ## Packaging and herdr plugin
 
@@ -313,9 +343,8 @@ drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    
   can be read) and one `[[actions]]` "drover: open". Link it with `herdr plugin link`
   during development.
 - Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes`,
-  `[refresh] idle_seconds` and `[windows]` (extra model windows) so far; the poll
-  interval and colour thresholds
-  come with the collector and UI.
+  `[refresh] poll_seconds` (at least 0.5) and `idle_seconds`, `[context]
+  yellow_percent` and `red_percent`, and `[windows]` (extra model windows).
 
 ## Layout
 
@@ -328,17 +357,21 @@ drover/
     __main__.py, cli.py
     model.py
     config.py             # ~/.config/drover/config.toml
-    herdr.py              # snapshot + event subscription, focus
+    herdr.py              # snapshot and focus; event subscription in step 7
     collector.py
     fmt.py                # short text forms (tokens, durations, models), CLI and UI
     jsonl.py              # incremental tail reader
     windows.toml          # default model → context window
     windows.py            # window lookup (exact key or longest prefix)
     adapters/base.py, claude.py, copilot.py
-    ui/app.py, ui/table.py, ui/detail.py, ui/app.tcss
+    ui/app.py             # the app: timers, keys, summary and error lines
+    ui/table.py           # agent table: cells, context bar, idle fold, filter, widths
+    ui/detail.py          # detail panel for the selected agent
+    ui/app.tcss
   tests/
     fixtures/claude/…, fixtures/copilot/…, fixtures/herdr/snapshot.json
-    conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py, test_ui.py
+    conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py,
+    test_ui.py            # Textual pilot tests over the fixtures
 ```
 
 ## Steps
@@ -358,8 +391,9 @@ drover/
    `drover snapshot` prints a table (status, agent, project/branch, model, context,
    subagents running/total, time since the session file was written, activity) and
    `--json` the full rows plus `herdr_version`, `protocol` and `generated_at`.
-6. **Textual UI**: table, idle folding, detail panel, keys, focus jump. Snapshot tests
-   with Textual's `pilot` against fixture data.
+6. **Textual UI** (done): table, idle folding, detail panel, keys, focus jump. Tests
+   drive the app with Textual's `pilot` over the fixture data and compare text, not
+   SVG snapshots.
 7. **herdr events**: switch from polling to `events.subscribe`; keep the poll fallback.
 8. **Exact Claude context** (P1, right after step 3): statusline cache file, done as a
    separate small change in private-claude-repo. Opt-in: the statusline only writes the file when

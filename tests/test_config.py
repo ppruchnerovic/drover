@@ -57,3 +57,27 @@ def test_refresh_idle_seconds(tmp_path):
     assert load_config(p).idle_refresh_seconds == 30.0
     p.write_text('refresh = "x"\n')
     assert load_config(p) == Config()
+
+
+def test_poll_seconds(tmp_path):
+    p = tmp_path / "c.toml"
+    assert load_config(p).poll_seconds == 5.0
+    p.write_text("[refresh]\npoll_seconds = 2\nidle_seconds = 10\n")
+    assert load_config(p) == Config(poll_seconds=2.0, idle_refresh_seconds=10.0)
+    # Too short a poll would only keep starting herdr: the default is used instead.
+    for bad in ("0", "0.1", "-5", '"fast"', "true"):
+        p.write_text(f"[refresh]\npoll_seconds = {bad}\n")
+        assert load_config(p).poll_seconds == 5.0, bad
+    p.write_text("[refresh]\npoll_seconds = 0.5\n")
+    assert load_config(p).poll_seconds == 0.5
+
+
+def test_context_thresholds(tmp_path):
+    p = tmp_path / "c.toml"
+    assert (Config().context_yellow_percent, Config().context_red_percent) == (60.0, 85.0)
+    p.write_text("[context]\nyellow_percent = 50\nred_percent = 75.5\n")
+    assert load_config(p) == Config(context_yellow_percent=50.0, context_red_percent=75.5)
+    p.write_text('[context]\nyellow_percent = "low"\nred_percent = -1\n')
+    assert load_config(p) == Config()
+    p.write_text('context = 60\nwindows = "x"\n')
+    assert load_config(p) == Config()

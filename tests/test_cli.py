@@ -73,11 +73,6 @@ def test_default_source_is_herdr(monkeypatch):
     assert [r.pane_id for r in rows][:2] == ["wFC:p1", "wBQ:p1"]
 
 
-def test_no_command(capsys):
-    assert cli.main([]) == 0
-    assert "TUI not built yet" in capsys.readouterr().err
-
-
 def test_status_for_marks_lower_bounds(adapters):
     rows = Collector(adapters=adapters, source=fixture_snapshot, config=Config()).refresh(NOW)
     assert fmt.status_for(rows[0], NOW + timedelta(minutes=4, seconds=12)) == "≥4m12"
