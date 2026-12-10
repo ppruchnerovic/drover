@@ -36,6 +36,8 @@ def adapters(tmp_path) -> list[Adapter]:
         t = (NOW - timedelta(minutes=5)).timestamp()
         os.utime(p, (t, t))
     return [
-        ClaudeAdapter(projects_dir=projects, config=CONFIG, cache_dir=tmp_path / "cache"),
-        CopilotAdapter(session_state_dir=state, config=CONFIG),
+        ClaudeAdapter(projects_dir=projects, config=CONFIG, cache_dir=tmp_path / "claude-cache"),
+        CopilotAdapter(
+            session_state_dir=state, config=CONFIG, cache_dir=tmp_path / "copilot-cache"
+        ),
     ]

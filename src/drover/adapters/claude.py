@@ -37,12 +37,12 @@ from drover.adapters.base import Adapter
 from drover.config import Config, load_config
 from drover.jsonl import JsonlTail, read_first
 from drover.model import ContextUsage, SessionDetails, Subagent, SubagentState
+from drover.statusline_cache import default_cache_dir, read_statusline_cache
 from drover.windows import default_windows, window_for
 
 SYNTHETIC_MODEL = "<synthetic>"
 RECENT_TOOLS = 5
 ACTIVITY_WIDTH = 80
-CACHE_MAX_AGE = timedelta(seconds=60)
 # Notification statuses seen locally: completed, failed, killed, stopped.
 FAILED_STATUSES = {"failed", "killed", "stopped"}
 
@@ -55,39 +55,6 @@ _NOTIFICATION = re.compile(
 def default_projects_dir() -> Path:
     base = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     return Path(base) / "projects"
-
-
-def default_cache_dir() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
-    return Path(base) / "drover" / "claude"
-
-
-def read_statusline_cache(
-    path: Path, now: datetime, max_age: timedelta = CACHE_MAX_AGE
-) -> ContextUsage | None:
-    """Exact context from the statusline cache file, or None if it is missing, older
-    than `max_age` or incomplete. The file holds `context_window_size`, `tokens` and
-    `ts` (epoch seconds), among others; see private-claude-repo `statusline/README.md`."""
-    try:
-        data = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    window, tokens, ts = data.get("context_window_size"), data.get("tokens"), data.get("ts")
-    if not (_is_int(window) and _is_int(tokens) and _is_int(ts) and window > 0 and tokens >= 0):
-        return None
-    try:
-        written = datetime.fromtimestamp(ts, UTC)
-    except (OverflowError, OSError, ValueError):
-        return None
-    if now - written > max_age:
-        return None
-    return ContextUsage(used_tokens=tokens, window_tokens=window, exact=True)
-
-
-def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def context_tokens(usage: Any) -> int | None:
@@ -307,7 +274,7 @@ class ClaudeAdapter(Adapter):
         cache_dir: Path | None = None,
     ):
         self.projects_dir = projects_dir or default_projects_dir()
-        self.cache_dir = cache_dir or default_cache_dir()
+        self.cache_dir = cache_dir or default_cache_dir(self.kind)
         config = config or load_config()
         self.stale_after = timedelta(minutes=config.subagent_stale_minutes)
         self.windows = default_windows(self.kind) | config.windows

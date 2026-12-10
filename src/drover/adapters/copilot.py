@@ -11,7 +11,10 @@ Format notes are in PLAN.md ("Data sources / Copilot CLI"). In short:
   call.
 - Window: on the `long_context` tier, the model's window from `windows.toml` (what
   Copilot shows, e.g. 1M for claude-opus-5.5); otherwise, or for a model not in the
-  table, the `maxPromptTokens` of the last call. Always marked estimated.
+  table, the `maxPromptTokens` of the last call. Marked estimated.
+- Exact context instead, when the private-copilot-repo statusline writes it (opt-in): a
+  `~/.cache/drover/copilot/<session_id>.json` younger than 60 s wins over the estimate
+  (`drover.statusline_cache`, shared with the Claude adapter).
 - Model: the latest of `session.start`/`session.resume` `selectedModel`,
   `session.model_change` `newModel` and the usage record's `model` (the model that
   actually answered; it can be a fallback).
@@ -47,6 +50,7 @@ from drover.adapters.claude import describe_tool, parse_time
 from drover.config import Config, load_config
 from drover.jsonl import DEFAULT_FIRST_READ, JsonlTail, read_matching
 from drover.model import ContextUsage, SessionDetails, Subagent, SubagentState
+from drover.statusline_cache import default_cache_dir, read_statusline_cache
 from drover.windows import default_windows, window_for
 
 RECENT_TOOLS = 5
@@ -343,8 +347,10 @@ class CopilotAdapter(Adapter):
         session_state_dir: Path | None = None,
         config: Config | None = None,
         first_read_bytes: int = DEFAULT_FIRST_READ,
+        cache_dir: Path | None = None,
     ):
         self.session_state_dir = session_state_dir or default_session_state_dir()
+        self.cache_dir = cache_dir or default_cache_dir(self.kind)
         self.first_read_bytes = first_read_bytes
         config = config or load_config()
         self.stale_after = timedelta(minutes=config.subagent_stale_minutes)
@@ -390,14 +396,17 @@ class CopilotAdapter(Adapter):
             cwd=s.cwd_or_workspace,
             branch=s.branch or _str(s.workspace.get("branch")),
             model=s.model,
-            context=self._context(s),
+            context=self._context(s, session_id, now),
             subagents=subagents,
             activity=s.tools[-1] if s.tools else None,
             recent_tools=list(s.tools),
             updated_at=updated_at,
         )
 
-    def _context(self, s: _Session) -> ContextUsage | None:
+    def _context(self, s: _Session, session_id: str, now: datetime) -> ContextUsage | None:
+        exact = read_statusline_cache(self.cache_dir / f"{session_id}.json", now)
+        if exact is not None:
+            return exact
         if s.used_tokens is None:
             return None
         table = window_for(s.model, self.windows)

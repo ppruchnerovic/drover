@@ -7,13 +7,9 @@ from pathlib import Path
 import pytest
 
 from drover.adapters.base import Adapter
-from drover.adapters.claude import (
-    ClaudeAdapter,
-    describe_tool,
-    read_statusline_cache,
-    subagent_state,
-)
+from drover.adapters.claude import ClaudeAdapter, describe_tool, subagent_state
 from drover.config import Config
+from drover.statusline_cache import read_statusline_cache
 
 FIX = Path(__file__).parent / "fixtures" / "claude"
 SID = "00000000-0000-4000-8000-00000000c1a0"

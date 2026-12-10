@@ -273,21 +273,34 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   1M for claude-opus-5.5, checked against 63 live private-copilot-repo statuslines, whose
   `displayed_context_limit` is 1,000,000 even where the last call's `maxPromptTokens` was
   200,000. On other tiers, or for a model not in the table, the window is the last
-  `maxPromptTokens`. Always marked estimated. Checked live on 2026-12-10
+  `maxPromptTokens`. Marked estimated. Checked live on 2026-12-10
   (`tools/check_copilot_context.py`): 23 of 23 agents within 1.3 points of their
   statusline, drover slightly low (the CLI counts the latest tool output before it is
-  sent).
+  sent). The exact context below replaces this estimate when it is on.
 - Not a window source: `max_context_window_tokens` in `model.*` events (in 3,299 events,
   not once as first noted). It is the model's capacity, not the session's limit
   (claude-opus-5.5 reports 1,000,000 with a 200,000 prompt limit), and many of those
   events are for helper models (`gpt-4o-mini`, `gpt-5.4-nano`). `session.shutdown` has
   `currentTokens` (plus system / conversation / tool-definition splits), but only at the
   end of a session.
-- Exact context (not built, follow-up bead): the Copilot CLI passes the private-copilot-repo
+- Exact context (optional, step 10, built): the Copilot CLI passes the private-copilot-repo
   statusline `context_window.current_context_tokens`, `displayed_context_limit` and
-  `current_context_used_percentage`. The statusline already writes
-  `tokens limit pct epoch` to `$XDG_RUNTIME_DIR/copilot-context-budget/<session_id>.ctx`
-  for its hooks; a drover-owned cache like Claude's step 8 would make the value exact.
+  `current_context_used_percentage` (the numbers it shows; `context_window_size` and
+  `used_percentage` in that payload are session totals, not the window). When opted in,
+  the statusline writes them to `~/.cache/drover/copilot/<session_id>.json`
+  (`$XDG_CACHE_HOME` respected) with the same fields as the Claude cache: `session_id`,
+  `model` (`model.id`), `context_window_size` (`displayed_context_limit`),
+  `used_percentage`, `tokens` (`current_context_tokens`; null when the payload lacks a
+  field) and `ts`, on every refresh (every 15 s, also while idle). drover reads it with
+  the same code as Claude's (`statusline_cache.py`): exact when `ts` is under 60 s old
+  and `context_window_size` and `tokens` are integers, else the estimate above. Opt in
+  with `mkdir -p ~/.cache/drover/copilot` (or `DROVER_STATUSLINE_CACHE=1`; `=0` off).
+  The writer is in private-copilot-repo `scripts/statusline.sh` (TICKET). Not reused: the
+  statusline's `$XDG_RUNTIME_DIR/copilot-context-budget/<session_id>.ctx`
+  (`tokens limit pct epoch`), a private format of the context-budget hooks. Checked
+  2026-12-10: the live statuslines' tokens / limit round to the percentage they show
+  (27 sessions), and drover over those numbers was within 0.5 points of 23 of 23 live
+  statuslines, all exact (the statusline shows whole percent).
 - Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
   lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
   per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
@@ -377,8 +390,8 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   a throwaway session: the action opened a split running drover against that session
   (the pane gets that session's `HERDR_SOCKET_PATH`), and after a SIGKILL of drover the
   pane stayed open with "drover exited 137. Press Enter to close."
-- User documentation: `README.md` (install, plugin, keys, Claude opt-in, config, data
-  sources, limits).
+- User documentation: `README.md` (install, plugin, keys, Claude and Copilot opt-in,
+  config, data sources, limits).
 - Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes`,
   `[refresh] poll_seconds` (at least 0.5) and `idle_seconds`, `[context]
   yellow_percent` and `red_percent`, and `[windows]` (extra model windows).
@@ -401,6 +414,7 @@ drover/
     jsonl.py              # incremental tail reader
     windows.toml          # default model → context window
     windows.py            # window lookup (exact key or longest prefix)
+    statusline_cache.py   # opt-in exact context from the private statuslines (both kinds)
     adapters/base.py, claude.py, copilot.py
     ui/app.py             # the app: timers, keys, summary and error lines
     ui/table.py           # agent table: cells, context bar, idle fold, filter, widths
@@ -445,6 +459,9 @@ drover/
    README (step 9) repeats the opt-in.
 9. **herdr plugin manifest** and README (done): install, keys, config, data sources;
    the "Done when" check below.
+10. **Exact Copilot context** (done, drover-yjc.12): the same opt-in cache, written by
+    the private-copilot-repo statusline (TICKET) to `~/.cache/drover/copilot/`, read with the
+    Claude cache code.
 
 ## Done when
 
@@ -483,9 +500,9 @@ Checked 2026-12-10 (step 9), all pass, live session with 47 agents (3 not idle):
 
 - **Internal formats change.** Claude and Copilot session files are undocumented. Keep
   the parsing in the adapters, skip unknown events, and show "?" rather than crash.
-- **Context-window sizes** are guesses until step 8 (Claude) and have no exact source
-  for Copilot yet (the statusline has one, see the Copilot section). Always mark them as
-  estimated.
+- **Context numbers** are estimates unless the user opts in to the statusline cache
+  (steps 8 and 10), which needs the private statuslines and a refresh within the last 60 s.
+  Mark estimates as such. Teammates without the private statuslines always get estimates.
 - **Large transcripts**: tail-only first read and byte offsets keep this cheap; test
   with the largest local transcript.
 - **herdr API changes** (protocol 22 today): pin `min_herdr_version` in the plugin

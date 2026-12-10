@@ -4,7 +4,8 @@ Development check for PLAN.md "Done when: context % within 2 points of the statu
 It reads the visible text of each live Copilot pane with `herdr pane read` (read-only)
 and looks for the private-copilot-repo statusline's context segment, e.g. `▓▓░░ 50k (5%)` or
 `313k OVER (31%)`. It also prints the model and the running/total subagents drover sees.
-Only the numbers are printed, never pane text.
+Only the numbers are printed, never pane text. "exact" rows come from the opt-in
+statusline cache (`~/.cache/drover/copilot/`), "est." rows from `events.jsonl`.
 
 Usage: uv run python tools/check_copilot_context.py
 """
@@ -35,7 +36,7 @@ def statusline_percent(pane_id: str) -> tuple[int, int] | None:
 
 def main() -> int:
     adapter = CopilotAdapter()
-    rows, worst = [], 0.0
+    rows, worst, worst_exact, exact = [], 0.0, 0.0, 0
     for agent in snapshot().agents:
         if agent.kind != "copilot" or not agent.session_id:
             continue
@@ -51,6 +52,9 @@ def main() -> int:
             continue
         diff = ctx.percent - shown[1]
         worst = max(worst, abs(diff))
+        if ctx.exact:
+            exact += 1
+            worst_exact = max(worst_exact, abs(diff))
         mark = "exact" if ctx.exact else "est."
         pct = f"{ctx.percent:.1f} {mark}"
         rows.append((agent.pane_id, model, counts, shown, ctx.used_tokens, pct, diff))
@@ -69,6 +73,7 @@ def main() -> int:
         f"\n{compared} of {len(rows)} Copilot agents compared;"
         f" largest difference {worst:.1f} points"
     )
+    print(f"{exact} exact (statusline cache), largest difference {worst_exact:.1f} points")
     return 0 if worst <= 2 else 1
 
 

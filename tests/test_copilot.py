@@ -47,7 +47,9 @@ def append(path: Path, *entries: dict) -> None:
 
 
 def adapter(state: Path, **config) -> CopilotAdapter:
-    return CopilotAdapter(session_state_dir=state, config=Config(**config))
+    return CopilotAdapter(
+        session_state_dir=state, config=Config(**config), cache_dir=state / "cache"
+    )
 
 
 def ts(minutes_ago: float) -> str:
@@ -263,6 +265,83 @@ def test_window_rules(state, tier, model, max_prompt, window):
     assert adapter(state).read(SID, NOW).context.window_tokens == window
 
 
+def write_cache(state: Path, age_s: float, session_id: str = SID, **fields) -> Path:
+    """A statusline cache file as private-copilot-repo `scripts/statusline.sh` writes it."""
+    data = {
+        "session_id": session_id,
+        "model": "claude-opus-5.5",
+        "context_window_size": 1_000_000,
+        "used_percentage": 5,
+        "tokens": 48_210,
+        "ts": int((NOW - timedelta(seconds=age_s)).timestamp()),
+    } | fields
+    path = state / "cache" / f"{session_id}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_fresh_statusline_cache_gives_exact_context(state):
+    write_cache(state, age_s=10, context_window_size=200_000)
+    ctx = adapter(state).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.window_tokens, ctx.exact) == (48_210, 200_000, True)
+    assert ctx.percent == pytest.approx(24.105)
+
+
+def test_stale_statusline_cache_falls_back_to_estimate(state):
+    write_cache(state, age_s=61)
+    ctx = adapter(state).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.window_tokens, ctx.exact) == (46841, 1_000_000, False)
+
+
+def test_missing_statusline_cache_falls_back_to_estimate(state):
+    write_cache(state, age_s=0, session_id="11111111-0000-4000-8000-000000000000")
+    ctx = adapter(state).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.exact) == (46841, False)
+
+
+def test_statusline_cache_follows_the_file_over_time(state):
+    a = adapter(state)
+    write_cache(state, age_s=0)
+    assert a.read(SID, NOW).context.exact is True
+    assert a.read(SID, NOW + timedelta(seconds=61)).context.exact is False
+    write_cache(state, age_s=-61, tokens=50_000)
+    assert a.read(SID, NOW + timedelta(seconds=61)).context.used_tokens == 50_000
+
+
+def test_statusline_cache_before_the_first_usage_record(state):
+    """A new session: the statusline already knows the window, events have no usage yet."""
+    lines = events(state).read_text().splitlines(keepends=True)
+    events(state).write_text("".join(x for x in lines if "session.usage_record" not in x))
+    assert adapter(state).read(SID, NOW).context is None
+    write_cache(state, age_s=0, tokens=0)
+    ctx = adapter(state).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.window_tokens, ctx.exact) == (0, 1_000_000, True)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"tokens": None},  # payload without current_context_tokens
+        {"context_window_size": None},  # payload without displayed_context_limit
+        {"context_window_size": 0},
+        {"tokens": 48.2},
+        {"ts": "now"},
+    ],
+)
+def test_incomplete_statusline_cache_is_ignored(state, fields):
+    write_cache(state, age_s=0, **fields)
+    ctx = adapter(state).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.exact) == (46841, False)
+
+
+@pytest.mark.parametrize("body", ["", "{", "not json", "[1]", "null"])
+def test_broken_statusline_cache_is_ignored(state, body):
+    write_cache(state, age_s=0).write_text(body)
+    ctx = adapter(state).read(SID, NOW).context
+    assert (ctx.used_tokens, ctx.exact) == (46841, False)
+
+
 def test_model_change_and_fallback_model(state):
     path = events(state)
     a = adapter(state)
@@ -321,7 +400,9 @@ def test_head_scan_finds_early_subagents_and_context(state):
     path = events(state)
     filler = [event("hook.start", {"n": i}) for i in range(200)]
     append(path, *filler, usage("claude-opus-5.5", (1, 2, 3)))
-    a = CopilotAdapter(session_state_dir=state, config=Config(), first_read_bytes=2000)
+    a = CopilotAdapter(
+        session_state_dir=state, config=Config(), first_read_bytes=2000, cache_dir=state / "cache"
+    )
     d = a.read(SID, NOW)
     assert a._sessions[SID].tail.partial_start
     assert {s.id for s in d.subagents} == {GENERAL, EXPLORE}

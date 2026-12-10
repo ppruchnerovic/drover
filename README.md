@@ -70,26 +70,27 @@ current status, and the last tool call. A `≥` before the time means the status
 already set when drover first saw it. The detail panel shows the selected agent's
 subagents (type, description, model, state, tokens) and its last tool calls.
 
-## Exact context for Claude Code (opt-in)
+## Exact context (opt-in)
 
-Claude Code transcripts record the tokens in use but not the size of the context window,
-so by default drover estimates the window from the model (`~` before the % marks an
-estimate). The private-claude-repo statusline (`statusline/statusline-command.sh`) gets the real
-window from Claude Code and can hand it to drover. To opt in:
+By default drover estimates the context % (`~` before the % marks an estimate). Claude
+Code transcripts record the tokens in use but not the size of the context window, so
+drover takes the window from the model; for Copilot CLI it uses the last usage record
+in `events.jsonl`, which runs up to about 1.5 points below what the CLI shows. The private
+statuslines get the exact numbers from their agent and can hand them to drover. To opt
+in, create the directory for each agent kind you use:
 
 ```bash
-mkdir -p ~/.cache/drover/claude
+mkdir -p ~/.cache/drover/claude    # Claude Code: private-claude-repo statusline/statusline-command.sh
+mkdir -p ~/.cache/drover/copilot   # Copilot CLI: private-copilot-repo scripts/statusline.sh
 ```
 
-From then on the statusline writes `~/.cache/drover/claude/<session_id>.json` on every
+From then on the statusline writes `~/.cache/drover/<kind>/<session_id>.json` on every
 refresh (about every 15 s), and drover shows the exact numbers for sessions whose file
-is under a minute old. Without the directory the statusline writes nothing, so nobody
-who does not use drover is affected. You can also turn it on or off per environment
-with `DROVER_STATUSLINE_CACHE=1` or `=0` where the statusline runs. `$XDG_CACHE_HOME`
-is respected.
-
-Copilot CLI has no such source yet: its context is always estimated (within about 1.5
-points of its statusline in our checks).
+is under a minute old; otherwise it falls back to the estimate. Without the directory
+the statusline writes nothing, so nobody who does not use drover is affected. You can
+also turn it on or off per environment with `DROVER_STATUSLINE_CACHE=1` or `=0` where
+the statusline runs. `$XDG_CACHE_HOME` is respected. The Copilot writer needs an
+private-copilot-repo checkout that includes TICKET.
 
 ## Configuration
 
@@ -126,7 +127,7 @@ The built-in window table is `src/drover/windows.toml`.
   and tool calls, `<session_id>/subagents/agent-*.{jsonl,meta.json}` for subagents, and
   the opt-in cache above for the exact window.
 - **Copilot CLI**: `~/.copilot/session-state/<session_id>/events.jsonl` and
-  `workspace.yaml`.
+  `workspace.yaml`, and the opt-in cache above for the exact context.
 
 Session files are read incrementally: the first read parses only the last ~2 MB of a
 file, later reads only what was appended, and files whose size and modification time
@@ -139,8 +140,7 @@ have not changed are not read at all. Idle agents are re-read every `idle_second
 - The session file formats are undocumented and may change; drover skips what it does
   not understand and shows `—` for what it could not find, rather than crash. A herdr
   API protocol other than the tested one (22) gives a warning line, not an error.
-- Context windows are estimates unless the Claude opt-in above is on; Copilot is always
-  estimated.
+- Context numbers are estimates unless the opt-in above is on for that agent kind.
 - Time in status is measured from when drover first saw the status (herdr does not give
   timestamps), hence the `≥`.
 - Claude workflow subagents (`subagents/workflows/`) are not listed yet. Subagents are a
