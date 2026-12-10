@@ -298,9 +298,10 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   The writer is in private-copilot-repo `scripts/statusline.sh` (TICKET). Not reused: the
   statusline's `$XDG_RUNTIME_DIR/copilot-context-budget/<session_id>.ctx`
   (`tokens limit pct epoch`), a private format of the context-budget hooks. Checked
-  2026-12-10: the live statuslines' tokens / limit round to the percentage they show
-  (27 sessions), and drover over those numbers was within 0.5 points of 23 of 23 live
-  statuslines, all exact (the statusline shows whole percent).
+  2026-12-10 with the live statuslines pointed at the TICKET branch: 27 sessions wrote
+  their file within one refresh (1-15 s old, no temp files left), and
+  `tools/check_copilot_context.py` showed 23 of 23 agents exact, largest difference 0.5
+  points (the statusline shows whole percent; before: all estimated, 1.3).
 - Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
   lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
   per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
