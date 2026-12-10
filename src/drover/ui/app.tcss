@@ -11,6 +11,7 @@
 
 #clock {
     width: auto;
+    margin-left: 2;  /* keeps a gap when a narrow pane cuts the summary */
     color: $text-muted;
 }
 

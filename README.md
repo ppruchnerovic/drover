@@ -70,6 +70,10 @@ current status, and the last tool call. A `≥` before the time means the status
 already set when drover first saw it. The detail panel shows the selected agent's
 subagents (type, description, model, state, tokens) and its last tool calls.
 
+In a pane narrower than about 85 columns the table drops the model column (the detail
+panel still shows it) and shortens the context bar; below about 65 it shows the context
+% without a bar. The project and activity are cut with `…` to fit.
+
 ## Exact context (opt-in)
 
 By default drover estimates the context % (`~` before the % marks an estimate). Claude
@@ -147,7 +151,7 @@ have not changed are not read at all. Idle agents are re-read every `idle_second
   flat list: the files do not say which subagent started which.
 - A subagent that was killed, or whose session died, has no end marker; it shows as
   running until `stale_minutes` after its last write, then as unknown.
-- The table fits from about 85 columns; narrower, the activity column is cut off.
+- Below about 60 columns the right edge of the activity column is cut off.
 - No cost, no history, no web view yet (see `PLAN.md` for the later phases).
 
 ## Development

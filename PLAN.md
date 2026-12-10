@@ -339,8 +339,20 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   branch, title, model, workspace, tab, pane ID or activity. `enter` keeps the filter
   and returns to the table, `esc` clears it. Idle agents that match stay folded.
 - Width: the project and activity columns share what the other columns leave and are
-  cut with `…`; the table never scrolls sideways. It fits from about 85 columns; a
-  narrower pane cuts off the right edge of the activity.
+  cut with `…`; the table never scrolls sideways. The table takes the first of three
+  layouts in which the project column keeps its minimum (16, the header, in the wide
+  one; 11, the fold line's "(i to show)", in the narrow ones) and the activity 8:
+  - wide, as in the sketch, from about 85 columns;
+  - no MODEL (the detail panel still has it), a 5-cell context bar (`█░░░░  81%`) and
+    the header `PROJECT`, down to about 65 columns;
+  - the context as a right-aligned % only, header `CTX`, down to about 60 columns.
+
+  The thresholds depend on the values (an agent kind of 7 letters, `10/12` subagents
+  and `≥12m05` give 87 / 65 / 59; the fixture is wide from 81 and needs only the
+  second layout down to 60). Narrower than the last layout, the right edge of the
+  activity is cut off. The other columns are always whole; this is checked at every
+  width from 60 to 84 in `test_ui.py`, and by eye in herdr panes of 60-100 columns
+  (drover-yjc.13).
 - Detail panel: a line for where the agent is (project, branch, title, workspace / tab,
   pane), one for its state (status and time, kind, model, context in tokens, time since
   the last write), then the subagents (running first, then failed, unknown, done; at
@@ -418,7 +430,7 @@ drover/
     statusline_cache.py   # opt-in exact context from the private statuslines (both kinds)
     adapters/base.py, claude.py, copilot.py
     ui/app.py             # the app: timers, keys, summary and error lines
-    ui/table.py           # agent table: cells, context bar, idle fold, filter, widths
+    ui/table.py           # agent table: cells, context bar, idle fold, filter, layouts
     ui/detail.py          # detail panel for the selected agent
     ui/app.tcss
   tests/

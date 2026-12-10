@@ -18,11 +18,15 @@ from drover.ui.app import DroverApp, summary_text
 from drover.ui.detail import MAX_SUBAGENTS, DetailPanel, subagent_lines
 from drover.ui.table import (
     FOLD_KEY,
+    LAYOUTS,
     MIN_ACTIVITY_WIDTH,
+    WIDE,
     AgentTable,
     context_cell,
     fit,
     fold_cells,
+    layout_cells,
+    pick_layout,
     table_lines,
 )
 
@@ -374,6 +378,136 @@ async def test_narrow_pane_has_no_horizontal_overflow(app):
         await pilot.pause()
         assert "project  feature-x" in t.plain_lines()[1]
         assert t.virtual_size.width <= t.scrollable_content_region.width
+
+
+def check_fitted(t: AgentTable, width: int) -> None:
+    """Every column shown is whole except project and activity, which are whole or end
+    with "…"; nothing runs off the right edge."""
+    assert t.virtual_size.width <= t.scrollable_content_region.width, width
+    full = dict(layout_cells(t._lines, t.layout_shown))
+    keys = [key for key, _ in t.layout_shown.columns]
+    for key, cells in t._shown.items():
+        for column, shown, whole in zip(keys, cells, full[key], strict=True):
+            if column in ("project", "activity") and shown.plain != whole.plain:
+                assert shown.plain.endswith("…"), (width, column, shown.plain)
+                assert whole.plain.startswith(shown.plain[:-1]), (width, column)
+            else:
+                assert shown.plain == whole.plain, (width, column, shown.plain)
+
+
+async def test_table_at_70_columns_drops_the_model_and_shortens_the_bar(app):
+    async with app.run_test(size=(70, 24)) as pilot:
+        await settle(pilot)
+        await pilot.press("i")
+        await pilot.pause()
+        t = table(app)
+        assert t.layout_shown == LAYOUTS[1]
+        assert [str(c.label) for c in t.ordered_columns] == [
+            "ST", "AGENT", "PROJECT", "CONTEXT", "SUB", "FOR", "ACTIVITY"
+        ]  # fmt: skip
+        assert t.plain_lines() == [
+            "▲  copilot  project  featu…  ░░░░░  ~5%  0/2  ≥0s  task_complete…",
+            "●  claude  project  featu…  ░░░░░  ~5%  1/5  ≥0s  Bash: REDACTED",
+            "·  3 idle  (i to hide)",
+            "·  claude  project  —    ≥0s  —",
+            "·  claude  project  —    ≥0s  —",
+            "·  claude  project  —    ≥0s  —",
+        ]
+        check_fitted(t, 70)
+        # The model is still in the detail panel.
+        assert "copilot opus-5.5" in detail(app)
+
+
+async def test_table_fits_every_width_from_60_to_84(app):
+    async with app.run_test(size=(84, 24)) as pilot:
+        await settle(pilot)
+        await pilot.press("i")
+        layouts = []
+        for width in range(84, 59, -1):
+            await pilot.resize_terminal(width, 24)
+            await pilot.pause()
+            t = table(app)
+            check_fitted(t, width)
+            layouts.append(LAYOUTS.index(t.layout_shown))
+            # The narrowest layout leaves the activity room for its header and more.
+            assert t.ordered_columns[-1].get_render_width(t) >= MIN_ACTIVITY_WIDTH + 2
+        # The fixture's values are short: wide from 81 columns, the short bar below.
+        assert layouts == [0] * 4 + [1] * 21
+
+
+def busy_line(activity: str, model="haiku-4.5", sub="10/12", since="≥12m05"):
+    """A line with wide values in the columns that are not cut."""
+    context = ContextUsage(850_000, 1_000_000, False)
+    cells = [
+        Text("●"),
+        Text("copilot"),
+        Text("a-long-project-name  feature/some-long-branch"),
+        Text(model),
+        context_cell(context, CONFIG),
+        Text(sub),
+        Text(since),
+        Text(activity),
+        context_cell(context, CONFIG, 5),
+        context_cell(context, CONFIG, 0),
+    ]
+    return ("p", tuple(cells))
+
+
+@pytest.mark.parametrize("width", range(60, 85))
+def test_wide_values_fit_every_width_from_60_to_84(width):
+    lines = [busy_line("Bash: " + "x" * 80), ("f", fold_cells(142, False))]
+    region = width - 2  # the vertical scrollbar's gutter
+    layout = pick_layout(lines, region)
+    fitted = fit(lines, region, layout=layout)
+    full = layout_cells(lines, layout)
+    for (_, cells), (_, whole) in zip(fitted, full, strict=True):
+        assert sum(c.cell_len + 2 for c in cells) <= region
+        for (column, _), shown, text in zip(layout.columns, cells, whole, strict=True):
+            if column not in ("project", "activity"):
+                assert shown.plain == text.plain
+    assert fitted[0][1][-1].plain.endswith("…")
+    assert fitted[1][1][2].plain == "(i to show)"
+
+
+def test_pick_layout_order():
+    lines = [busy_line("Bash: " + "x" * 80)]
+    picked = [LAYOUTS.index(pick_layout(lines, width - 2)) for width in (87, 86, 65, 64, 60)]
+    assert picked == [0, 1, 1, 2, 2]
+    assert pick_layout(lines, 30) == LAYOUTS[-1]  # too narrow for all: the last one
+    assert pick_layout([], 70) == WIDE and pick_layout(lines, 0) == WIDE
+
+
+def test_narrow_context_cells():
+    cell = context_cell(ContextUsage(810_000, 1_000_000, True), CONFIG, 5)
+    assert cell.plain == "████░  81%"
+    assert style_of(cell, len(cell.plain) - 1) == "yellow"
+    cell = context_cell(ContextUsage(850_000, 1_000_000, False), CONFIG, 0)
+    assert (cell.plain, str(cell.style)) == ("~85%", "red")
+    assert context_cell(ContextUsage(38_000, None, False), CONFIG, 0).plain == "38k"
+    assert context_cell(None, CONFIG, 0).plain == "—"
+
+
+async def test_columns_get_narrower_again(app):
+    """When the activity gets longer, the project column gives room back (Textual
+    narrows a column when its cells get shorter), so the activity stays on screen."""
+    async with app.run_test(size=(85, 24)) as pilot:
+        await settle(pilot)
+        t = table(app)
+        lines = table_lines(app.rows, NOW, CONFIG, False)
+
+        def with_activity(activity):
+            return [
+                (key, (*cells[:7], Text(activity), *cells[8:]) if key != FOLD_KEY else cells)
+                for key, cells in lines
+            ]
+
+        t.show(with_activity("—"))
+        await pilot.pause()
+        assert "project  feature-x" in t.plain_lines()[0]
+        t.show(with_activity("Bash: " + "x" * 80))
+        await pilot.pause()
+        assert "project  featur…  opus" in t.plain_lines()[0]
+        check_fitted(t, 85)
 
 
 async def test_q_quits(app):
