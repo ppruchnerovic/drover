@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "drover",
+  "project_id": "2b7bb70f-e0b5-4684-8f69-d5b2b38b82ce"
+}
