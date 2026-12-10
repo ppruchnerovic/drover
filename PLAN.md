@@ -1,0 +1,265 @@
+# drover: phase 1 plan
+
+A drover drives a herd. `drover` is a Textual TUI that shows what the coding agents in
+your herdr session are doing. It is built for running agents: what they are working on,
+how full their context window is, and which subagents they have started. Idle agents
+are collapsed out of the way.
+
+Phase 1 covers **herdr + Claude Code + Copilot CLI**. Those two agents account for every
+agent in the current herdr session (21 Claude, 23 Copilot on 2026-12-09).
+
+## Goals
+
+1. One screen that lists agents that need attention first (blocked, working, done but
+   unseen) and folds idle agents into a single count line.
+2. For each agent: status, time in status, project and branch, model, context-window
+   usage as a bar and %, running/total subagents, current activity (last tool call or
+   prompt title).
+3. A detail panel for the selected agent: subagent tree with description, type, model,
+   state, tokens, and the last few tool calls.
+4. Enter jumps to the agent's herdr pane.
+5. Runs as a herdr plugin pane and as a plain `drover` command.
+6. `drover snapshot --json` prints the same data, for scripting and for the later web view.
+
+## Non-goals for phase 1
+
+- Codex, OpenCode, agy (phase 2; the adapter interface must allow them).
+- Agents running outside herdr (phase 2: discovery from recent session files and
+  `claude agents --json`).
+- Cost, history, digests (phase 3). Phase 1 shows tokens, not money.
+- Web view (phase 3, via `textual serve`, which needs no extra code if the app avoids
+  terminal-only features).
+- Sending prompts or keys to agents. drover is read-only apart from `agent focus`.
+
+## Architecture
+
+```
+herdr (socket / CLI) ──► HerdrSource ──┐
+                                        ├─► Collector ──► AgentRow[] ──► Textual app
+~/.claude/projects ──► ClaudeAdapter ──┤                          └──► snapshot --json
+~/.copilot/session-state ► CopilotAdapter
+```
+
+- **HerdrSource** says which agents are live and gives status, pane, workspace, tab,
+  cwd, terminal title, and agent session ID. Start with `herdr api snapshot` as a
+  subprocess (simple, already JSON). Then switch to `events.subscribe` on the API
+  socket so status changes arrive without polling; keep a 5 s snapshot poll as a
+  safety net. herdr's schema also has `agent_session_path`; check whether it gives the
+  session file path directly, which would save the lookups below.
+- **Adapters** (one per agent kind) take a herdr session ID and return details. They
+  read session files incrementally: remember the byte offset per file, and on the
+  first read only parse the tail (last ~2 MB) to rebuild state, since some
+  transcripts are large.
+- **Collector** merges the herdr data with adapter details into `AgentRow` objects and
+  refreshes adapters only for files whose mtime changed. Idle agents are refreshed
+  rarely (every 30 s).
+
+### Data model (`model.py`)
+
+```python
+@dataclass
+class ContextUsage:
+    used_tokens: int
+    window_tokens: int | None   # None = unknown model; show tokens without %
+    exact: bool                 # False = estimated from usage + window table
+
+@dataclass
+class Subagent:
+    id: str
+    name: str                   # display name / description
+    agent_type: str
+    model: str | None
+    state: Literal["running", "done", "failed"]
+    tokens: int | None
+    started_at: datetime | None
+
+@dataclass
+class AgentRow:
+    kind: str                   # "claude" | "copilot" | ...
+    herdr_name: str | None
+    pane_id: str
+    workspace: str
+    status: str                 # herdr: working|blocked|done|idle|unknown
+    status_since: datetime | None
+    cwd: str
+    branch: str | None
+    title: str                  # terminal_title_stripped or session name
+    model: str | None
+    context: ContextUsage | None
+    subagents: list[Subagent]
+    activity: str | None        # e.g. "Bash: pytest -q", "Edit src/app.py"
+    recent_tools: list[str]
+    session_id: str | None
+```
+
+## Data sources (checked against files on this machine on 2026-12-09)
+
+### herdr
+
+- `herdr api snapshot` → `result.snapshot.agents[]` with `agent`, `agent_status`,
+  `pane_id`, `tab_id`, `workspace_id`, `cwd`, `foreground_cwd`,
+  `terminal_title_stripped`, `focused`, `state_change_seq`,
+  `agent_session.{kind,value}`. Workspaces and tabs give names.
+- For all 44 live Claude and Copilot agents, `agent_session.value` matched an
+  on-disk session.
+- Status time: herdr gives sequence numbers, not timestamps. drover records when it
+  first sees each status change and shows "≥ <time since drover start>" for statuses
+  that were already set when it started.
+- Jump: `herdr agent focus <pane_id>`.
+
+### Claude Code
+
+- Transcript: `~/.claude/projects/<slug>/<session_id>.jsonl`. Find it with a glob on the
+  session ID; don't rebuild the slug from cwd.
+- Model: `message.model` of the last assistant entry.
+- Context used: the `message.usage` of the last main-thread assistant entry,
+  `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`. This is the
+  same formula the private statusline and `/context` use.
+- Window size: not in the transcript. Use a model → window table (`windows.toml`,
+  user-overridable), and treat a `[1m]` / 1M model variant as 1,000,000.
+  Mark the result as estimated.
+- Exact context (optional, step 8): the private statusline already receives
+  `context_window.context_window_size` and `used_percentage`. It can also write them to
+  `~/.cache/drover/claude/<session_id>.json`, and drover prefers that file when it is
+  fresh. This change goes in private-claude-repo, not here.
+- Subagents: `<session_id>/subagents/agent-<id>.jsonl` plus `agent-<id>.meta.json`
+  (`agentType`, `description`, `model`, `requestShape`, `spawnDepth`, `finished`).
+  Running = `finished` not true. **Check** whether `finished` is absent or `false` while
+  a subagent runs. Subagent tokens: last `usage` in its jsonl.
+- Activity: last `tool_use` block in the main thread → `"<name>: <short input>"`
+  (Bash command, file path, Agent description), truncated.
+
+### Copilot CLI
+
+- Session dir: `~/.copilot/session-state/<session_id>/`.
+- `workspace.yaml`: `cwd`, `git_root`, `branch`, `name` (session title), `updated_at`.
+- `events.jsonl` events used:
+  - `session.usage_record` → `data.usage.model` and
+    `copilotUsage.tokenDetails[]` (`tokenType` input / cache_read / cache_write /
+    output). Context used = input + cache_read + cache_write of the last main-agent
+    call. **Check** how to tell main-agent records from subagent records
+    (`accounting.sourceSessionId`, `initiator`, or the order relative to
+    `subagent.started` / `subagent.completed`).
+  - `session.model_change` → current model.
+  - `subagent.started` (`agentId`, `toolCallId`, `agentDisplayName`, `agentDescription`,
+    `agentType`, `model`, `executionMode`) and `subagent.completed` (`totalTokens`,
+    `totalToolCalls`, `durationMs`). Running = started without a matching completed.
+    **Check** for a failure event type.
+  - `tool.execution_start` → activity.
+  - `session.context_changed` → branch updates.
+- Window size: same `windows.toml` table, with keys for Copilot's model IDs
+  (`claude-opus-5.5`, `gemini-4-carbon`, ...). Estimated.
+- `~/.copilot/session-store.db` (SQLite) may hold the same data in an easier form.
+  Look at it in step 2 and keep whichever source is simpler and more reliable.
+
+## UI
+
+```
+drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    12:04:31
+──────────────────────────────────────────────────────────────────────────────────
+ ST  AGENT    PROJECT / BRANCH            MODEL      CONTEXT          SUB  FOR    ACTIVITY
+ ●   claude   ai-talks-universe  main     opus-5.5   ████████░░  81%  2/5  4m12   Agent: Transcript research…
+ ✓   claude   private-claude-repo  TICKET        opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
+ ·   42 idle agents  (i to show)
+──────────────────────────────────────────────────────────────────────────────────
+ ai-talks-universe · "Beads tasks list status" · pane w8M:p1
+ Subagents
+   ● general-purpose  Transcript research: devoxx, ndc…   opus-5.5   38k tok  2m01
+   ✓ Explore          Find talk index files              haiku-5.5   12k tok
+ Recent tools: Bash: rg -l transcript … | Read talks/index.md | Agent: …
+```
+
+- Sorting: blocked, working, done (unseen), unknown, idle; within a group, longest in
+  state first.
+- Context bar colours: green < 60 %, yellow < 85 %, red above. Thresholds in config.
+  Estimated values get a `~` before the %.
+- Keys: `enter` focus pane, `i` show/hide idle, `/` filter, `space` toggle detail
+  panel, `r` refresh now, `q` quit.
+- No mouse-only or terminal-only features, so `textual serve` works later.
+
+## Packaging and herdr plugin
+
+- `uv` project, Python ≥ 3.12, `src/` layout, dependencies: `textual`, `pyyaml`.
+  Use the standard library `tomllib` for config.
+- Entry point `drover`: no arguments starts the TUI; `drover snapshot [--json]` prints
+  the snapshot once and exits.
+- Install: `uv tool install -e .`.
+- `herdr-plugin.toml` copies the beady-eye manifest pattern: one `[[panes]]` entry
+  (`placement = "split"`, runs `drover`, keeps the pane open on a crash so the error
+  can be read) and one `[[actions]]` "drover: open". Link it with `herdr plugin link`
+  during development.
+- Config: `~/.config/drover/config.toml` (refresh intervals, colour thresholds, extra
+  model windows).
+
+## Layout
+
+```
+drover/
+  pyproject.toml
+  herdr-plugin.toml
+  README.md
+  src/drover/
+    __main__.py, cli.py
+    model.py
+    herdr.py              # snapshot + event subscription, focus
+    collector.py
+    jsonl.py              # incremental tail reader
+    windows.toml          # default model → context window
+    adapters/base.py, claude.py, copilot.py
+    ui/app.py, ui/table.py, ui/detail.py, ui/app.tcss
+  tests/
+    fixtures/claude/…, fixtures/copilot/…, fixtures/herdr/snapshot.json
+    test_claude.py, test_copilot.py, test_collector.py, test_ui.py
+```
+
+## Steps
+
+1. **Scaffold**: pyproject, entry point, `drover snapshot --json` printing the herdr
+   agents only. Ruff, pytest, a Makefile or `uv run` tasks.
+2. **Fixtures**: copy small, scrubbed slices of real transcripts into `tests/fixtures`:
+   a Claude session with running and finished subagents, and a Copilot session with
+   `subagent.started` / `completed` and usage records. Remove prompts and outputs;
+   keep only structure and numbers. Settle the **Check** items above here.
+3. **Claude adapter** plus tests (context, model, subagents, activity).
+4. **Copilot adapter** plus tests.
+5. **Collector**: merge, incremental refresh, status-since tracking; `snapshot --json`
+   now prints full rows.
+6. **Textual UI**: table, idle folding, detail panel, keys, focus jump. Snapshot tests
+   with Textual's `pilot` against fixture data.
+7. **herdr events**: switch from polling to `events.subscribe`; keep the poll fallback.
+8. **Exact Claude context** (optional): statusline cache file, done as a separate small
+   change in private-claude-repo.
+9. **herdr plugin manifest** and README (install, keys, config, data sources).
+
+## Done when
+
+- `drover` starts in under 1 s with the current ~45 agents, and a status change shows
+  up within 2 s (events) or 5 s (poll).
+- Context % for a live Claude agent is within 2 points of what its statusline shows;
+  exact once step 8 is in.
+- Running and finished subagent counts match the transcripts for one Claude and one
+  Copilot session that use subagents.
+- Enter focuses the right herdr pane; idle agents are hidden by default.
+- The tool uses little CPU when idle, because only changed files are re-read.
+- `uv run pytest` passes; no real prompt or output text in the fixtures.
+
+## Risks
+
+- **Internal formats change.** Claude and Copilot session files are undocumented. Keep
+  the parsing in the adapters, skip unknown events, and show "?" rather than crash.
+- **Context-window sizes** are guesses until step 8 (Claude) and have no exact source
+  for Copilot. Always mark them as estimated.
+- **Large transcripts**: tail-only first read and byte offsets keep this cheap; test
+  with the largest local transcript.
+- **herdr API changes** (protocol 22 today): pin `min_herdr_version` in the plugin
+  manifest and check `protocol` at startup.
+
+## Later phases
+
+- **Phase 2**: Codex (`~/.codex/sessions/**/rollout-*.jsonl`: `total_token_usage`,
+  `model_context_window`), OpenCode (`~/.local/share/opencode/opencode.db`: `message`
+  tokens and cost, child sessions via `parentID`), agy (`~/.gemini/antigravity-cli/brain/`,
+  format to be investigated), agents outside herdr.
+- **Phase 3**: cost (Copilot `totalNanoAiu`, token pricing for the others), per-agent
+  history and timeline, `textual serve` web view, notifications when an agent becomes
+  blocked.
