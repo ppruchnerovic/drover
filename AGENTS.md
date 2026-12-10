@@ -14,8 +14,8 @@ commits). Only the agent-specific rules are here.
 
 ## Beads
 
-Only if `bd` is installed. Without it, skip this section: the hooks in `.claude/` and
-`.codex/` then do nothing.
+Only if `bd` is installed. Without it, skip this section: the hooks in `.codex/` then do
+nothing.
 
 - `bd` is the only task tracker: no TodoWrite, TaskCreate or Markdown TODO lists.
   Use `bd remember` for persistent knowledge, not MEMORY.md files.
