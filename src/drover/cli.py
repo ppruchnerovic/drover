@@ -13,6 +13,7 @@ from drover import __version__, fmt
 from drover.collector import Collector
 from drover.herdr import HerdrError, HerdrSnapshot
 from drover.model import AgentRow
+from drover.statusline_cache import prune_statusline_caches
 
 
 def make_collector() -> Collector:
@@ -57,6 +58,7 @@ def snapshot_dict(
 
 
 def cmd_snapshot(args: argparse.Namespace) -> int:
+    prune_statusline_caches()
     collector = make_collector()
     now = datetime.now(UTC)
     try:

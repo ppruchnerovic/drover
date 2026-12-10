@@ -37,6 +37,7 @@ from drover.collector import Collector
 from drover.config import Config, load_config
 from drover.herdr import EventStream, HerdrError
 from drover.model import AgentRow
+from drover.statusline_cache import prune_statusline_caches
 from drover.ui.detail import DetailPanel, agent_detail, idle_detail
 from drover.ui.table import FOLD_KEY, STATUS_STYLES, AgentTable, table_lines
 
@@ -331,6 +332,7 @@ def run() -> int:
     # Log records go to Textual's devtools console; writing them to stderr would
     # garble the screen.
     logging.basicConfig(level=logging.WARNING, handlers=[TextualHandler()])
+    prune_statusline_caches()
     app = DroverApp()
     app.run()
     return app.return_code or 0

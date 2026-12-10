@@ -99,6 +99,13 @@ also turn it on or off per environment with `DROVER_STATUSLINE_CACHE=1` or `=0` 
 the statusline runs. `$XDG_CACHE_HOME` is respected. The Copilot writer needs an
 private-copilot-repo checkout that includes TICKET.
 
+The statuslines never delete these files (one of about 160 bytes per session). drover
+does: each start (the TUI and `drover snapshot`) deletes the `<session_id>.json` files
+in those two directories that were last written more than 7 days ago. Anything else
+there (other files, temp files, directories, symlinks) is left alone, and a problem
+with the directories never stops drover. A file is only used while it is under a minute
+old, so nothing is lost; the 7 days are not a setting.
+
 ## Configuration
 
 `~/.config/drover/config.toml` (`$XDG_CONFIG_HOME` respected). Every key is optional; a

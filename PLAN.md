@@ -192,6 +192,24 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   `DROVER_STATUSLINE_CACHE=1` in the statusline's environment; `=0` turns it off). The
   writer is in private-claude-repo `statusline/statusline-command.sh`. Checked live on
   2026-12-10: exact, 0.2 points from the statusline.
+- Cache pruning (drover-yjc.11, built; both kinds): neither statusline deletes its files
+  (one per session, 161-164 bytes), and they must stay fast, so drover prunes both
+  directories at startup (`prune_statusline_caches`, called by the TUI's `run()` and by
+  `drover snapshot`). Rules: in `$XDG_CACHE_HOME/drover/{claude,copilot}/` only (not
+  below), delete regular files named `<session_id>.json` (not starting with `.`) whose
+  mtime is more than 7 days old (`PRUNE_AFTER`, not configurable: a file is only used
+  while under 60 s old, and a live statusline rewrites it every 15 s). Never deleted:
+  directories, symlinks, other names, and the writers' temp files (`.<sid>.XXXXXX` from
+  `mktemp` in private-claude-repo, `.<sid>.<pid>` in private-copilot-repo). A file being written is safe:
+  both writers write the temp file and `mv -f` it over the `.json`, so a `.json` is never
+  partial, and its lstat is taken right before the unlink. A missing directory deletes
+  nothing silently; any other `OSError` is logged once per directory (a warning: stderr
+  for `snapshot`, the Textual log for the TUI) and skipped, and nothing raises. Found on
+  2026-12-10: 40 Claude and 29 Copilot files, all under a day old (the opt-in is from
+  that day), no temp files or directories. Cost: scanning the real directories 0.07-0.09
+  ms; a synthetic directory of 3,000 files, half of them old, 48 ms to delete 1,500
+  (10,000: 123 ms), then 6 ms with nothing to delete; `drover snapshot` wall time 0.53-0.67
+  s before and 0.53-0.64 s after (8 runs each, no difference).
 - Subagents: `<session_id>/subagents/agent-<id>.jsonl` plus `agent-<id>.meta.json`
   (`agentType`, `description`, `model` (often missing), `requestShape`
   `background|foreground`, `spawnDepth`, `toolUseId`, `finished`). Subagent tokens: last
@@ -361,6 +379,7 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   their file within one refresh (1-15 s old, no temp files left), and
   `tools/check_copilot_context.py` showed 23 of 23 agents exact, largest difference 0.5
   points (the statusline shows whole percent; before: all estimated, 1.3).
+  drover prunes this directory with the Claude one (see "Cache pruning" there).
 - Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
   lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
   per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
@@ -473,7 +492,8 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   config, data sources, limits).
 - Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes`,
   `[refresh] poll_seconds` (at least 0.5) and `idle_seconds`, `[context]
-  yellow_percent` and `red_percent`, and `[windows]` (extra model windows).
+  yellow_percent` and `red_percent`, and `[windows]` (extra model windows). The
+  statusline cache prune age (7 days) is deliberately not a setting.
 
 ## Layout
 
@@ -493,7 +513,8 @@ drover/
     jsonl.py              # incremental tail reader
     windows.toml          # default model → context window
     windows.py            # window lookup (exact key or longest prefix)
-    statusline_cache.py   # opt-in exact context from the private statuslines (both kinds)
+    statusline_cache.py   # opt-in exact context from the private statuslines (both kinds),
+                          # and pruning their old cache files at startup
     adapters/base.py, claude.py, copilot.py
     ui/app.py             # the app: timers, keys, summary and error lines
     ui/table.py           # agent table: cells, context bar, idle fold, filter, layouts
@@ -505,6 +526,7 @@ drover/
     conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py,
     test_ui.py            # Textual pilot tests over the fixtures
     test_events.py        # EventStream and the UI against a fake herdr socket
+    test_statusline_cache.py  # pruning the statusline caches
   tools/
     check_herdr_events.py # status-change latency and herdr restart, throwaway session
     check_herdr_focus.py  # enter focuses the right pane, idle folded, throwaway session
@@ -545,6 +567,8 @@ drover/
 11. **Claude workflow runs** (done, drover-yjc.10): workflow agents from the run journal
     and run file, grouped under their run in the detail panel; fixture
     `claude/…c1f0` plus `claude-workflow-end/`.
+12. **Prune the statusline caches** (done, drover-yjc.11): drover deletes cache files
+    older than 7 days at startup (see "Cache pruning" in the Claude section).
 
 ## Done when
 

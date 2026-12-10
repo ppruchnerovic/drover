@@ -23,6 +23,15 @@ NOW = datetime(2026, 12, 9, 16, 0, tzinfo=UTC)
 CONFIG = Config()
 
 
+@pytest.fixture(autouse=True)
+def isolated_cache_home(tmp_path_factory, monkeypatch) -> Path:
+    """`$XDG_CACHE_HOME` in a tmp dir: `drover snapshot` and the TUI prune the statusline
+    caches when they start, and a test must never touch the real ones."""
+    cache = tmp_path_factory.mktemp("cache-home")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    return cache
+
+
 def fixture_snapshot() -> herdr.HerdrSnapshot:
     return herdr.parse_snapshot(json.loads((FIX / "herdr" / "snapshot.json").read_text()))
 
