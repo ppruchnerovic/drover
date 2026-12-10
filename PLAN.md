@@ -44,8 +44,9 @@ herdr (socket / CLI) ──► HerdrSource ──┐
   cwd, terminal title, and agent session ID. Start with `herdr api snapshot` as a
   subprocess (simple, already JSON). Then switch to `events.subscribe` on the API
   socket so status changes arrive without polling; keep a 5 s snapshot poll as a
-  safety net. herdr's schema also has `agent_session_path`; check whether it gives the
-  session file path directly, which would save the lookups below.
+  safety net. (Checked: `agent_session_path` exists only in the request schema that agent
+  integrations use to report to herdr; the snapshot does not contain it, so drover finds
+  session files from the session ID as described below.)
 - **Adapters** (one per agent kind) take a herdr session ID and return details. They
   read session files incrementally: remember the byte offset per file, and on the
   first read only parse the tail (last ~2 MB) to rebuild state, since some
@@ -69,7 +70,7 @@ class Subagent:
     name: str                   # display name / description
     agent_type: str
     model: str | None
-    state: Literal["running", "done", "failed"]
+    state: Literal["running", "done", "failed", "unknown"]
     tokens: int | None
     started_at: datetime | None
 
@@ -111,21 +112,38 @@ class AgentRow:
 
 - Transcript: `~/.claude/projects/<slug>/<session_id>.jsonl`. Find it with a glob on the
   session ID; don't rebuild the slug from cwd.
-- Model: `message.model` of the last assistant entry.
+- Main thread: entries whose `isSidechain` is `false` or missing. Entry types seen:
+  `assistant`, `user`, `system`, `attachment`, `queue-operation`, `ai-title`,
+  `last-prompt`, `mode`, `permission-mode`, `api-request*`, `data-flow-records` and
+  others; ignore everything not listed in this section.
+- Model: `message.model` of the last assistant entry, skipping `<synthetic>`.
 - Context used: the `message.usage` of the last main-thread assistant entry,
   `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`. This is the
-  same formula the private statusline and `/context` use.
-- Window size: not in the transcript. Use a model → window table (`windows.toml`,
-  user-overridable), and treat a `[1m]` / 1M model variant as 1,000,000.
-  Mark the result as estimated.
+  same formula the private statusline and `/context` use. One API response is written as
+  several assistant entries (one per content block) with the same `message.id` and the
+  same `usage`, so dedupe by `message.id` before summing anything.
+- Title: the latest `ai-title` entry (`aiTitle`); fall back to herdr's terminal title.
+- Window size (checked): not in the transcript. `api-request` entries carry
+  `params.model` (e.g. `claude-opus-5-5`, no `[1m]` suffix) and `betas`, but no
+  context-window size or 1M beta. So: model → window table (`windows.toml`,
+  user-overridable), marked as estimated, until step 8 gives the exact value.
 - Exact context (optional, step 8): the private statusline already receives
   `context_window.context_window_size` and `used_percentage`. It can also write them to
   `~/.cache/drover/claude/<session_id>.json`, and drover prefers that file when it is
   fresh. This change goes in private-claude-repo, not here.
 - Subagents: `<session_id>/subagents/agent-<id>.jsonl` plus `agent-<id>.meta.json`
-  (`agentType`, `description`, `model`, `requestShape`, `spawnDepth`, `finished`).
-  Running = `finished` not true. **Check** whether `finished` is absent or `false` while
-  a subagent runs. Subagent tokens: last `usage` in its jsonl.
+  (`agentType`, `description`, `model` (often missing), `requestShape`
+  `background|foreground`, `spawnDepth`, `toolUseId`, `finished`). Subagent tokens: last
+  `usage` in its jsonl, deduped by `message.id`.
+- Subagent state (checked on 1,039 local subagents): `finished: true` is written when a
+  subagent ends; it is **absent** (never `false`) while it runs, and also when it was
+  killed or its session died (8 such cases since the flag appeared on 2026-10-15). For
+  background subagents the parent transcript gets a `queue-operation` entry whose
+  `content` is a `<task-notification>` with `<task-id>` (the agent ID), `<tool-use-id>`
+  and `<status>` `completed` or `failed` (378 / 36 locally). Rules:
+  `failed` if the notification says failed; `done` if `finished` is true; `running` if
+  `finished` is absent and the subagent jsonl changed in the last 30 minutes;
+  otherwise `unknown` (stale: killed or the session ended).
 - Activity: last `tool_use` block in the main thread → `"<name>: <short input>"`
   (Bash command, file path, Agent description), truncated.
 
@@ -137,20 +155,29 @@ class AgentRow:
   - `session.usage_record` → `data.usage.model` and
     `copilotUsage.tokenDetails[]` (`tokenType` input / cache_read / cache_write /
     output). Context used = input + cache_read + cache_write of the last main-agent
-    call. **Check** how to tell main-agent records from subagent records
-    (`accounting.sourceSessionId`, `initiator`, or the order relative to
-    `subagent.started` / `subagent.completed`).
+    call. Checked on 4,740 records: subagent records have a top-level `agentId`, and
+    `initiator: "sub-agent"`; main-agent records have no `agentId` and `initiator`
+    `user` or `agent`. Use the absence of `agentId`.
   - `session.model_change` → current model.
   - `subagent.started` (`agentId`, `toolCallId`, `agentDisplayName`, `agentDescription`,
     `agentType`, `model`, `executionMode`) and `subagent.completed` (`totalTokens`,
-    `totalToolCalls`, `durationMs`). Running = started without a matching completed.
-    **Check** for a failure event type.
+    `totalToolCalls`, `durationMs`). Failures are `subagent.failed` (data keys
+    `agentDisplayName`, `agentName`, `error`, `model`, `toolCallId`; top-level `agentId`),
+    rare: 2 in all local sessions, none in the fixture. Match by `toolCallId`. Running =
+    started without a matching completed or failed. Also seen: `subagent.configured` and
+    `subagent.selected` (no state change).
   - `tool.execution_start` → activity.
   - `session.context_changed` → branch updates.
 - Window size: same `windows.toml` table, with keys for Copilot's model IDs
-  (`claude-opus-5.5`, `gemini-4-carbon`, ...). Estimated.
-- `~/.copilot/session-store.db` (SQLite) may hold the same data in an easier form.
-  Look at it in step 2 and keep whichever source is simpler and more reliable.
+  (`claude-opus-5.5`, `gemini-4-carbon`, ...). Estimated. `session.start` has
+  `selectedModel` and `contextTier` (usually `long_context`). `model.turn_started` /
+  `model.model_call_started` events occasionally carry `max_context_window_tokens`
+  (seen once); use it when present and mark the value exact. `session.shutdown` has
+  `currentTokens` (plus system / conversation / tool-definition splits), but only at
+  the end of a session.
+- Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
+  lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
+  per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
 
 ## UI
 
@@ -216,10 +243,12 @@ drover/
 
 1. **Scaffold**: pyproject, entry point, `drover snapshot --json` printing the herdr
    agents only. Ruff, pytest, a Makefile or `uv run` tasks.
-2. **Fixtures**: copy small, scrubbed slices of real transcripts into `tests/fixtures`:
+2. **Fixtures** (done; see `tests/fixtures/README.md`, built with
+   `tools/scrub_fixtures.py` and `tools/fixture_variants.py`): copy small, scrubbed
+   slices of real transcripts into `tests/fixtures`:
    a Claude session with running and finished subagents, and a Copilot session with
    `subagent.started` / `completed` and usage records. Remove prompts and outputs;
-   keep only structure and numbers. Settle the **Check** items above here.
+   keep only structure and numbers. The open format questions are settled above.
 3. **Claude adapter** plus tests (context, model, subagents, activity).
 4. **Copilot adapter** plus tests.
 5. **Collector**: merge, incremental refresh, status-since tracking; `snapshot --json`

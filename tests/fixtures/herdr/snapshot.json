@@ -1,0 +1,342 @@
+{
+ "id": "cli:api:snapshot",
+ "result": {
+  "snapshot": {
+   "version": "0.9.5",
+   "protocol": 22,
+   "agents": [
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-00000000c1a0"
+     },
+     "agent_status": "working",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "wBQ:p1",
+     "revision": 2,
+     "state_change_seq": 28,
+     "tab_id": "wBQ:t1",
+     "terminal_id": "term_661b6396f5e626",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "wBQ"
+    },
+    {
+     "agent": "copilot",
+     "agent_session": {
+      "agent": "copilot",
+      "kind": "id",
+      "source": "herdr:copilot",
+      "value": "00000000-0000-4000-8000-00000000c0b1"
+     },
+     "agent_status": "blocked",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "wFC:p1",
+     "revision": 2,
+     "state_change_seq": 195,
+     "tab_id": "wFC:t1",
+     "terminal_id": "term_661b6396f8f3210",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "wFC"
+    },
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-000000000001"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "w6K:p1",
+     "revision": 2,
+     "state_change_seq": 29,
+     "tab_id": "w6K:t1",
+     "terminal_id": "term_661b6396f61d68",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "w6K"
+    },
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-000000000002"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "w6G:p1",
+     "revision": 2,
+     "state_change_seq": 30,
+     "tab_id": "w6G:t1",
+     "terminal_id": "term_661b6396f61f99",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "w6G"
+    },
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-000000000003"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "wGH:p1",
+     "revision": 2,
+     "state_change_seq": 35,
+     "tab_id": "wGH:t1",
+     "terminal_id": "term_661b6396f8f3e11",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "wGH"
+    }
+   ],
+   "workspaces": [
+    {
+     "active_tab_id": "wBQ:t1",
+     "agent_status": "idle",
+     "focused": false,
+     "label": "workspace-1",
+     "number": 4,
+     "pane_count": 1,
+     "tab_count": 1,
+     "workspace_id": "wBQ"
+    },
+    {
+     "active_tab_id": "w6K:t1",
+     "agent_status": "idle",
+     "focused": false,
+     "label": "workspace-2",
+     "number": 6,
+     "pane_count": 1,
+     "tab_count": 1,
+     "workspace_id": "w6K"
+    },
+    {
+     "active_tab_id": "w6G:t1",
+     "agent_status": "idle",
+     "focused": false,
+     "label": "workspace-3",
+     "number": 7,
+     "pane_count": 1,
+     "tab_count": 1,
+     "workspace_id": "w6G"
+    },
+    {
+     "active_tab_id": "wFC:t1",
+     "agent_status": "idle",
+     "focused": false,
+     "label": "workspace-4",
+     "number": 8,
+     "pane_count": 1,
+     "tab_count": 1,
+     "workspace_id": "wFC"
+    },
+    {
+     "active_tab_id": "wGH:t1",
+     "agent_status": "idle",
+     "focused": false,
+     "label": "workspace-5",
+     "number": 9,
+     "pane_count": 1,
+     "tab_count": 1,
+     "workspace_id": "wGH"
+    }
+   ],
+   "tabs": [
+    {
+     "agent_status": "idle",
+     "focused": false,
+     "label": "1",
+     "number": 1,
+     "pane_count": 1,
+     "tab_id": "wBQ:t1",
+     "workspace_id": "wBQ"
+    },
+    {
+     "agent_status": "idle",
+     "focused": false,
+     "label": "1",
+     "number": 1,
+     "pane_count": 1,
+     "tab_id": "w6K:t1",
+     "workspace_id": "w6K"
+    },
+    {
+     "agent_status": "idle",
+     "focused": false,
+     "label": "1",
+     "number": 1,
+     "pane_count": 1,
+     "tab_id": "w6G:t1",
+     "workspace_id": "w6G"
+    },
+    {
+     "agent_status": "idle",
+     "focused": false,
+     "label": "1",
+     "number": 1,
+     "pane_count": 1,
+     "tab_id": "wFC:t1",
+     "workspace_id": "wFC"
+    },
+    {
+     "agent_status": "idle",
+     "focused": false,
+     "label": "1",
+     "number": 1,
+     "pane_count": 1,
+     "tab_id": "wGH:t1",
+     "workspace_id": "wGH"
+    }
+   ],
+   "panes": [
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "f299b514-27df-4364-9b68-95883d349090"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "wBQ:p1",
+     "revision": 2,
+     "scroll": {
+      "max_offset_from_bottom": 1435,
+      "offset_from_bottom": 0,
+      "viewport_rows": 72
+     },
+     "tab_id": "wBQ:t1",
+     "terminal_id": "term_661b6396f5e626",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "wBQ"
+    },
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-000000000001"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "w6K:p1",
+     "revision": 2,
+     "scroll": {
+      "max_offset_from_bottom": 864,
+      "offset_from_bottom": 0,
+      "viewport_rows": 72
+     },
+     "tab_id": "w6K:t1",
+     "terminal_id": "term_661b6396f61d68",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "w6K"
+    },
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-000000000002"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "w6G:p1",
+     "revision": 2,
+     "scroll": {
+      "max_offset_from_bottom": 1583,
+      "offset_from_bottom": 0,
+      "viewport_rows": 72
+     },
+     "tab_id": "w6G:t1",
+     "terminal_id": "term_661b6396f61f99",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "w6G"
+    },
+    {
+     "agent": "copilot",
+     "agent_session": {
+      "agent": "copilot",
+      "kind": "id",
+      "source": "herdr:copilot",
+      "value": "d29d8941-fca7-4276-8371-82512e7873da"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "wFC:p1",
+     "revision": 2,
+     "scroll": {
+      "max_offset_from_bottom": 0,
+      "offset_from_bottom": 0,
+      "viewport_rows": 72
+     },
+     "tab_id": "wFC:t1",
+     "terminal_id": "term_661b6396f8f3210",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "wFC"
+    },
+    {
+     "agent": "claude",
+     "agent_session": {
+      "agent": "claude",
+      "kind": "id",
+      "source": "herdr:claude",
+      "value": "00000000-0000-4000-8000-000000000003"
+     },
+     "agent_status": "idle",
+     "cwd": "/work/project",
+     "focused": false,
+     "foreground_cwd": "/work/project",
+     "pane_id": "wGH:p1",
+     "revision": 2,
+     "scroll": {
+      "max_offset_from_bottom": 1189,
+      "offset_from_bottom": 0,
+      "viewport_rows": 72
+     },
+     "tab_id": "wGH:t1",
+     "terminal_id": "term_661b6396f8f3e11",
+     "terminal_title": "Example task",
+     "terminal_title_stripped": "Example task",
+     "workspace_id": "wGH"
+    }
+   ]
+  }
+ }
+}
