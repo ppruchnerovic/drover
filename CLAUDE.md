@@ -84,8 +84,15 @@ finding changes it.
 
 - One bead per session: `bd ready`, claim it, meet its acceptance criteria, close it
   with a reason that gives the evidence (test output, measurements).
-- Commit each bead's work with a Conventional Commits message. Committing is allowed;
-  do not push and do not add remotes unless the user asks.
+- One branch per bead, because edits on `main` are blocked by a hook:
+  `git switch main && git switch -c <type>/<bead-id>-<short-desc>` (e.g.
+  `feat/drover-yjc.3-claude-adapter`). Commit with a Conventional Commits message.
+  When the bead is closed: `git switch main && git merge --ff-only <branch>` and delete
+  the branch. Committing and merging locally are allowed; do not push and do not add
+  remotes unless the user asks.
+- Beads issues are exported to `.beads/issues.jsonl` (auto-export is on). Commit that
+  file together with the bead's work, so the issue state is in git until there is a
+  remote.
 - drover is read-only towards agents: the only herdr action it may take is
   `herdr agent focus`. Never run bare `herdr` (it attaches the TUI).
 - Test fixtures come from real session files and must contain no prompts, outputs,

@@ -256,8 +256,9 @@ drover/
 6. **Textual UI**: table, idle folding, detail panel, keys, focus jump. Snapshot tests
    with Textual's `pilot` against fixture data.
 7. **herdr events**: switch from polling to `events.subscribe`; keep the poll fallback.
-8. **Exact Claude context** (optional): statusline cache file, done as a separate small
-   change in private-claude-repo.
+8. **Exact Claude context** (P1, right after step 3): statusline cache file, done as a
+   separate small change in private-claude-repo. Opt-in: the statusline only writes the file when
+   `~/.cache/drover/claude/` exists, so teammates without drover are unaffected.
 9. **herdr plugin manifest** and README (install, keys, config, data sources).
 
 ## Done when
