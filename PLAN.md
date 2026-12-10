@@ -41,10 +41,11 @@ herdr (socket / CLI) ──► HerdrSource ──┐
 ```
 
 - **HerdrSource** says which agents are live and gives status, pane, workspace, tab,
-  cwd, terminal title, and agent session ID. Start with `herdr api snapshot` as a
-  subprocess (simple, already JSON). Then switch to `events.subscribe` on the API
-  socket so status changes arrive without polling; keep a 5 s snapshot poll as a
-  safety net. (Checked: `agent_session_path` exists only in the request schema that agent
+  cwd, terminal title, and agent session ID. `herdr api snapshot` as a subprocess
+  (simple, already JSON) every 5 s, plus `events.subscribe` on the API socket (step 7,
+  built) so that status changes show at once: every event asks for a snapshot. The
+  poll stays: herdr sends no events for what working agents write to their session
+  files. (Checked: `agent_session_path` exists only in the request schema that agent
   integrations use to report to herdr; the snapshot does not contain it, so drover finds
   session files from the session ID as described below.)
 - **Adapters** (one per agent kind) take a herdr session ID and return details. They
@@ -131,6 +132,22 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   refreshes. `completion_seq` ("the current idle transition completed work") is not
   used yet.
 - Jump: `herdr agent focus <pane_id>`.
+- Events (checked 2026-12-10, herdr 0.9.5, protocol 22): the API socket is
+  `$HERDR_SOCKET_PATH` (set in herdr panes), else `~/.config/herdr/herdr.sock` for the
+  default session (named sessions: `~/.config/herdr/sessions/<name>/herdr.sock`). It
+  takes one JSON request line and closes the connection after one response line, except
+  for `events.subscribe`, which answers `{"type": "subscription_started"}` and then
+  writes one `{"event", "data"}` line per event. `pane.agent_status_changed` needs a
+  `pane_id` (without one herdr refuses the whole request), so drover subscribes it once
+  per agent pane, plus `pane.created|closed|exited|agent_detected`,
+  `tab.created|closed|renamed` and `workspace.created|closed|renamed` for all panes, and
+  subscribes again when the agent panes change. Status events arrive named as subscribed
+  (`data`: `pane_id`, `workspace_id`, `agent`, `agent_status`); the others arrive with
+  underscores (`pane_created`, `pane_agent_detected`, …) and the full pane, tab or
+  workspace in `data`. drover does not use the event data, only that something changed.
+  A new agent pane gets no status events until the resubscription that its
+  `pane_agent_detected` causes; `pane_updated` (title, cwd, status of any pane) and
+  `pane_focused` fire often and are not subscribed.
 
 ### Claude Code
 
@@ -321,6 +338,18 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   first screen is drawn before the data is there; the clock and the times are redrawn
   every second from the rows in memory. When herdr cannot be reached, a line under the
   summary says so and the last rows stay; the next poll tries again.
+- Events: a worker keeps the herdr event subscription and asks for a refresh on every
+  event (a refresh asked for during one runs right after it). When the stream ends
+  (herdr stopped), drover refreshes at once to show the error and subscribes again
+  after the next successful poll (or every `poll_seconds`). While it is not subscribed,
+  the clock reads "polling". Measured 2026-12-10 with `tools/check_herdr_events.py` (a
+  throwaway herdr session, statuses set with `pane.report_agent`): a status change shows
+  after 14-85 ms (median 41 ms over 20 changes) with events, 3.3-4.5 s with the poll
+  only. After a SIGKILL of the herdr server drover kept running and showed the error
+  after 9-11 ms; once the server was back it showed the new agent and was subscribed
+  again within one poll (1.8 and 2.5 s in two runs). Against the live session (47 agents) it is subscribed 0.9 s after start.
+- An untested herdr protocol shows a warning line under the summary (`drover snapshot`:
+  on stderr) and drover keeps going; only a snapshot it cannot parse is an error.
 - Log records go to Textual's devtools console, not to the terminal.
 - No mouse-only or terminal-only features, so `textual serve` works (checked, see
   below).
@@ -357,7 +386,7 @@ drover/
     __main__.py, cli.py
     model.py
     config.py             # ~/.config/drover/config.toml
-    herdr.py              # snapshot and focus; event subscription in step 7
+    herdr.py              # snapshot, focus and the event subscription (EventStream)
     collector.py
     fmt.py                # short text forms (tokens, durations, models), CLI and UI
     jsonl.py              # incremental tail reader
@@ -372,6 +401,9 @@ drover/
     fixtures/claude/…, fixtures/copilot/…, fixtures/herdr/snapshot.json
     conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py,
     test_ui.py            # Textual pilot tests over the fixtures
+    test_events.py        # EventStream and the UI against a fake herdr socket
+  tools/
+    check_herdr_events.py # status-change latency and herdr restart, throwaway session
 ```
 
 ## Steps
@@ -394,7 +426,8 @@ drover/
 6. **Textual UI** (done): table, idle folding, detail panel, keys, focus jump. Tests
    drive the app with Textual's `pilot` over the fixture data and compare text, not
    SVG snapshots.
-7. **herdr events**: switch from polling to `events.subscribe`; keep the poll fallback.
+7. **herdr events** (done): `events.subscribe` on top of the poll; reconnects after a
+   herdr restart; an untested protocol gives a warning, not an error.
 8. **Exact Claude context** (P1, right after step 3): statusline cache file, done as a
    separate small change in private-claude-repo. Opt-in: the statusline only writes the file when
    `~/.cache/drover/claude/` exists, so teammates without drover are unaffected. The
@@ -423,7 +456,7 @@ drover/
 - **Large transcripts**: tail-only first read and byte offsets keep this cheap; test
   with the largest local transcript.
 - **herdr API changes** (protocol 22 today): pin `min_herdr_version` in the plugin
-  manifest and check `protocol` at startup.
+  manifest; an unknown `protocol` gives a warning in the UI and in `drover snapshot`.
 
 ## Later phases
 

@@ -64,6 +64,8 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     except HerdrError as exc:
         print(f"drover: {exc}", file=sys.stderr)
         return 1
+    if collector.warning:
+        print(f"drover: warning: {collector.warning}", file=sys.stderr)
     if args.json:
         json.dump(snapshot_dict(collector.herdr, rows, now), sys.stdout, indent=2)
         sys.stdout.write("\n")

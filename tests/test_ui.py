@@ -71,14 +71,19 @@ def source():
 def app(adapters, source):
     collector = RecordingCollector(adapters=adapters, source=source, config=CONFIG)
     focused: list[str] = []
-    app = DroverApp(collector=collector, config=CONFIG, clock=lambda: NOW, focus=focused.append)
+    app = DroverApp(
+        collector=collector, config=CONFIG, clock=lambda: NOW, focus=focused.append, events=None
+    )
     app.focus_calls = focused
     return app
 
 
 async def settle(pilot):
-    """Wait for the refresh and focus workers, then for the screen."""
-    await pilot.app.workers.wait_for_complete()
+    """Wait for the refresh and focus workers (not the event worker, which runs until
+    the app ends), then for the screen."""
+    workers = [w for w in pilot.app.workers if w.group != "events"]
+    if workers:  # an empty list would wait for all of them
+        await pilot.app.workers.wait_for_complete(workers)
     await pilot.pause()
 
 

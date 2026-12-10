@@ -26,6 +26,18 @@
     display: block;
 }
 
+#warning {
+    display: none;
+    height: auto;
+    padding: 0 1;
+    color: $text-warning;
+    background: $warning-muted;
+}
+
+#warning.shown {
+    display: block;
+}
+
 #agents {
     height: 1fr;
     overflow-x: hidden;

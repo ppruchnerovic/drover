@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import subprocess
 from datetime import timedelta
@@ -31,6 +32,22 @@ def test_snapshot_json(fixture_collector, capsys):
     states = [s["state"] for s in claude["subagents"]]
     assert claude["running_subagents"] == states.count("running") == 0
     assert claude["status_since_at_least"] is True
+
+
+def test_snapshot_warns_about_an_unknown_protocol(monkeypatch, adapters, capsys):
+    def source():
+        return dataclasses.replace(fixture_snapshot(), protocol=23)
+
+    monkeypatch.setattr(
+        cli, "make_collector", lambda: Collector(adapters=adapters, source=source, config=Config())
+    )
+    assert cli.main(["snapshot", "--json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["protocol"] == 23
+    assert err == (
+        "drover: warning: herdr 0.9.5 speaks protocol 23, drover was tested with 22; "
+        "some data may be missing\n"
+    )
 
 
 def test_snapshot_table(adapters):

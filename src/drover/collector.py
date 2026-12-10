@@ -19,6 +19,8 @@ sorted for display (see `sort_key`). The collector is kept for the life of the a
   herdr's data only; the other rows are unaffected. Kinds without an adapter (codex, …)
   get herdr-only rows too.
 - Sessions and panes that are gone are forgotten, so adapters drop their read state.
+- An untested herdr protocol sets `warning` (shown by the UI and `drover snapshot`)
+  instead of failing.
 """
 
 from __future__ import annotations
@@ -81,7 +83,7 @@ class Collector:
         self.herdr: HerdrSnapshot | None = None  # the last snapshot
         self._statuses: dict[str, _Status] = {}  # by pane ID
         self._reads: dict[tuple[str, str], _Read] = {}  # by (kind, session ID)
-        self._warned_protocol = False
+        self.warning: str | None = None  # about the herdr protocol, for the user
 
     def refresh(self, now: datetime | None = None, force: bool = False) -> list[AgentRow]:
         """Take a herdr snapshot and return the rows. Raises `HerdrError` when herdr
@@ -166,14 +168,19 @@ class Collector:
                 log.warning("%s adapter failed to forget %s", key[0], key[1], exc_info=True)
 
     def _check_protocol(self, snap: HerdrSnapshot) -> None:
-        if snap.protocol in herdr.SUPPORTED_PROTOCOLS or self._warned_protocol:
+        """Set `warning` for a protocol drover was not tested with. herdr updates often,
+        so drover keeps going; only a snapshot it cannot parse is an error."""
+        if snap.protocol in herdr.SUPPORTED_PROTOCOLS:
+            self.warning = None
             return
-        self._warned_protocol = True
-        log.warning(
-            "herdr protocol %s is untested (drover knows %s); fields may be missing",
-            snap.protocol,
-            sorted(herdr.SUPPORTED_PROTOCOLS),
+        known = ", ".join(str(p) for p in sorted(herdr.SUPPORTED_PROTOCOLS))
+        warning = (
+            f"herdr {snap.version or '?'} speaks protocol {snap.protocol}, drover was tested "
+            f"with {known}; some data may be missing"
         )
+        if warning != self.warning:
+            log.info("%s", warning)
+        self.warning = warning
 
 
 def merge(agent: HerdrAgent, status: _Status, details: SessionDetails | None) -> AgentRow:

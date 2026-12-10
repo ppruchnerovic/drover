@@ -257,14 +257,17 @@ def test_sort_order_within_a_status():
     assert [r.session_id for r in rows] == ["b", "old", "new", "d", "u"]
 
 
-def test_unknown_protocol_warns_once(caplog):
+def test_unknown_protocol_sets_a_warning():
     c = collector(FakeAdapter())
-    with caplog.at_level(logging.WARNING):
-        c.update(snap(agent(), protocol=99), NOW)
-        c.update(snap(agent(), protocol=99), NOW)
-    assert caplog.text.count("herdr protocol 99") == 1
+    (row,) = c.update(snap(agent(), protocol=99), NOW)
+    assert c.warning == (
+        "herdr 0.9.5 speaks protocol 99, drover was tested with 22; some data may be missing"
+    )
+    assert row.pane_id == "w1:p1"  # it keeps going
     assert c.herdr.protocol == 99
     assert c.started_at == NOW
+    c.update(snap(agent()), NOW)
+    assert c.warning is None
 
 
 def test_refresh_calls_the_source():
