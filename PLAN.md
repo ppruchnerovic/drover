@@ -519,14 +519,21 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
 - Entry point `drover`: no arguments starts the TUI; `drover snapshot [--json]` prints
   the snapshot once and exits; `drover statusline <claude|copilot> [-- CMD...]` is the
   statusline writer below.
-- Install: `uv tool install -e .`.
+- Install: `uv tool install git+https://github.com/ppruchnerovic/drover`; from a
+  checkout `uv tool install -e .`. Not on PyPI (the PyPI name `drover` belongs to an
+  unrelated project). MIT licence (`LICENSE`, `license = "MIT"` in `pyproject.toml`,
+  hatchling ≥ 1.27 for PEP 639); changes in `CHANGELOG.md` (Keep a Changelog). The
+  version lives in `pyproject.toml` and `herdr-plugin.toml` and is bumped in both
+  (README "Releasing").
 - `herdr-plugin.toml` (built, step 9): one
   `[[panes]]` entry `drover` (`placement = "split"`, runs the `drover` on PATH through
   `sh -c`, and on a non-zero exit prints the code and waits for Enter so the error can
   be read) and one `[[actions]]` "drover: open" (`herdr/open.sh`: `herdr plugin pane
   open --entrypoint drover --focus`, beside `$HERDR_PANE_ID`). drover reads the whole
   session, so the pane needs no `--cwd`. `min_herdr_version = "0.9.5"`,
-  the version checked. Link it with `herdr plugin link <checkout>`. Checked 2026-12-10 in
+  the version checked. Install it with `herdr plugin install ppruchnerovic/drover`
+  (herdr 0.9.5 installs plugins from GitHub), or from a checkout with `herdr plugin link
+  <checkout>`. Checked 2026-12-10 in
   a throwaway session: the action opened a split running drover against that session
   (the pane gets that session's `HERDR_SOCKET_PATH`), and after a SIGKILL of drover the
   pane stayed open with "drover exited 137. Press Enter to close."
@@ -544,7 +551,8 @@ drover/
   pyproject.toml
   herdr-plugin.toml
   herdr/open.sh           # the "drover: open" action
-  README.md
+  README.md, CHANGELOG.md, LICENSE
+  docs/screenshot.svg     # the README screenshot, from tools/render_screenshot.py
   src/drover/
     __main__.py, cli.py
     model.py
@@ -576,6 +584,7 @@ drover/
     check_herdr_focus.py  # enter focuses the right pane, idle folded, throwaway session
     check_claude_context.py, check_copilot_context.py  # estimate vs statusline cache
     context_check.py      # their shared code
+    render_screenshot.py  # docs/screenshot.svg from the fixtures, names made up
 ```
 
 ## Steps

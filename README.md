@@ -1,17 +1,20 @@
 # drover
 
+[![Tests](https://github.com/ppruchnerovic/drover/actions/workflows/tests.yml/badge.svg)](https://github.com/ppruchnerovic/drover/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml)
+
 A drover drives a herd. `drover` is a terminal UI that shows what the coding agents in
 your [herdr](https://herdr.dev) session are doing: which ones are blocked or working,
 how full their context window is, which subagents they have started and what they did
 last. Idle agents fold into one line, so the ones that need you come first.
 
-```
-drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    12:04:31
- ST  AGENT    PROJECT / BRANCH            MODEL      CONTEXT          SUB  FOR    ACTIVITY
- ●   claude   ai-talks-universe  main     opus-5.5   ████████░░  81%  2/5  4m12   Agent: Transcript research…
- ✓   claude   drover  feat/statusline     opus-5.5   ███░░░░░░░  28%  0/2  ≥9m    —
- ·   42 idle  (i to show)
-```
+[herdr](https://github.com/herdrdev/herdr) runs coding agents (Claude Code, Copilot CLI
+and others) in terminal panes, grouped in workspaces and tabs, and tracks whether each
+one is working, blocked, done or idle. drover reads that from herdr and adds what is in
+the agents' own session files.
+
+![drover with a blocked Copilot CLI agent, a working Claude Code agent with five subagents, and three idle agents folded into one line](docs/screenshot.svg)
 
 Phase 1 knows two agents: Claude Code and GitHub Copilot CLI. Other agents that herdr
 detects are listed with what herdr knows about them (status, pane, directory, title).
@@ -19,27 +22,26 @@ drover only reads: the one thing it asks herdr to do is focus a pane.
 
 ## Install
 
-Needs Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and herdr 0.9.5 or later.
+Needs Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and herdr 0.9.5 or later,
+on Linux or macOS.
 
 ```bash
-git clone <this repository> ~/Projects/drover
-cd ~/Projects/drover
-uv tool install -e .          # puts `drover` on your PATH (~/.local/bin)
+uv tool install git+https://github.com/ppruchnerovic/drover   # puts `drover` on your PATH
+herdr plugin install ppruchnerovic/drover                     # optional: the herdr plugin
 ```
 
-`-e` keeps the install pointing at the checkout, so a `git pull` updates it. If uv
+`uv tool upgrade drover` updates the tool, `herdr plugin update` the plugin. If uv
 fails with a certificate error behind a TLS-inspecting proxy, add `--native-tls`.
+
+drover is not on PyPI. The `drover` package on PyPI is an unrelated project: do not
+`pip install drover`.
 
 ### As a herdr plugin
 
-```bash
-herdr plugin link ~/Projects/drover
-```
-
-This adds the action **drover: open** to herdr, which opens drover in a split beside
-the focused pane. The pane runs the `drover` found on your PATH, so install it first.
-If drover cannot start or crashes, the pane stays open with the error until you press
-Enter. `herdr plugin unlink drover` removes it again.
+The plugin adds the action **drover: open** to herdr, which opens drover in a split
+beside the focused pane. The pane runs the `drover` found on your PATH, so install the
+tool first. If drover cannot start or crashes, the pane stays open with the error until
+you press Enter. `herdr plugin uninstall drover` removes it again.
 
 ### On its own
 
@@ -218,13 +220,38 @@ have not changed are not read at all. Idle agents are re-read every `idle_second
 ## Development
 
 ```bash
-uv sync
+git clone https://github.com/ppruchnerovic/drover.git
+cd drover
+uv sync                   # .venv with the dev dependencies
+uv tool install -e .      # `drover` on your PATH, pointing at the checkout
+herdr plugin link .       # the plugin from the checkout (unlink: herdr plugin unlink drover)
+```
+
+`-e` keeps the install pointing at the checkout, so a `git pull` updates it. If you
+installed drover from GitHub before, `uv tool install -e . --force` and `herdr plugin
+uninstall drover` first. The gates, all three before a commit:
+
+```bash
 uv run pytest -q
 uv run ruff check && uv run ruff format --check
 ```
 
-`PLAN.md` is the design document. `tools/` holds live checks: `check_claude_context.py`
-and `check_copilot_context.py` compare drover's context estimate with the exact numbers
-`drover statusline` saves;
+`PLAN.md` is the design document and [`CHANGELOG.md`](CHANGELOG.md) lists the changes.
+`tools/` holds live checks: `check_claude_context.py` and `check_copilot_context.py`
+compare drover's context estimate with the exact numbers `drover statusline` saves;
 `check_herdr_events.py` and `check_herdr_focus.py` start a throwaway herdr session to
-time status changes and test enter → focus.
+time status changes and test enter → focus. `render_screenshot.py` renders
+`docs/screenshot.svg` from the test fixtures.
+
+### Releasing
+
+1. Bump `version` in `pyproject.toml` and `herdr-plugin.toml` together (they must
+   match), then `uv lock`.
+2. Move the `Unreleased` entries in `CHANGELOG.md` under the new version with the
+   date, and add its compare link.
+3. Re-render the screenshot if the UI changed: `uv run python tools/render_screenshot.py`.
+4. Tag `vX.Y.Z` on `main` and create the GitHub release from the changelog entry.
+
+## License
+
+[MIT](LICENSE)

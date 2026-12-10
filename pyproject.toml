@@ -3,10 +3,31 @@ name = "drover"
 version = "0.1.0"
 description = "Textual TUI showing what the coding agents in your herdr session are doing"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Peter Pruchnerovic", email = "peter.pruchnerovic@gmail.com" }]
+keywords = ["herdr", "tui", "textual", "claude-code", "copilot-cli", "coding-agents", "terminal"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development",
+    "Topic :: Terminals",
+]
 requires-python = ">=3.12"
 dependencies = [
     "textual>=8.2.8",
 ]
+
+[project.urls]
+Homepage = "https://github.com/ppruchnerovic/drover"
+Issues = "https://github.com/ppruchnerovic/drover/issues"
+Changelog = "https://github.com/ppruchnerovic/drover/blob/main/CHANGELOG.md"
 
 [project.scripts]
 drover = "drover.cli:main"
@@ -19,8 +40,24 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+# Only the project: no agent settings, beads database or other local files.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src",
+    "tests",
+    "tools",
+    "herdr",
+    "docs",
+    "herdr-plugin.toml",
+    "CHANGELOG.md",
+    "LICENSE",
+    "PLAN.md",
+    "README.md",
+    "uv.lock",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/drover"]
