@@ -61,18 +61,47 @@ class SessionDetails:
 
 @dataclass
 class AgentRow:
+    """One live herdr agent: herdr's data merged with its adapter's `SessionDetails`."""
+
     kind: str  # "claude" | "copilot" | ...
-    herdr_name: str | None
     pane_id: str
-    workspace: str
+    workspace: str  # herdr workspace label
+    tab: str  # herdr tab label
     status: str  # herdr: working|blocked|done|idle|unknown
     status_since: datetime | None
+    # True when the status was already set when drover started: status_since is then
+    # drover's start time and the real time is earlier (shown as "≥ 4m").
+    status_since_at_least: bool
     cwd: str
     branch: str | None
-    title: str  # terminal_title_stripped or session name
+    title: str  # session title (Claude ai-title, Copilot name), else the terminal title
     model: str | None
     context: ContextUsage | None
     subagents: list[Subagent]
     activity: str | None  # e.g. "Bash: pytest -q", "Edit src/app.py"
     recent_tools: list[str]
     session_id: str | None
+    updated_at: datetime | None = None  # last write to the session file
+    focused: bool = False  # herdr's focused pane
+
+    @property
+    def running_subagents(self) -> int:
+        return sum(1 for s in self.subagents if s.state == "running")
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-ready: datetimes as ISO 8601 strings, context with its percent."""
+        d = _iso(asdict(self))
+        if self.context is not None:
+            d["context"]["percent"] = self.context.percent
+        d["running_subagents"] = self.running_subagents
+        return d
+
+
+def _iso(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _iso(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_iso(v) for v in value]
+    return value

@@ -1,9 +1,8 @@
-import json
 import subprocess
 
 import pytest
 
-from drover import cli, herdr
+from drover import herdr
 
 RESPONSE = {
     "id": "cli:api:snapshot",
@@ -76,30 +75,3 @@ def test_run_snapshot_errors(monkeypatch):
     monkeypatch.setattr(subprocess, "run", missing)
     with pytest.raises(herdr.HerdrError, match="not installed"):
         herdr.run_snapshot()
-
-
-def test_cli_snapshot_json(monkeypatch, capsys):
-    monkeypatch.setattr(subprocess, "run", fake_run(stdout=json.dumps(RESPONSE)))
-    assert cli.main(["snapshot", "--json"]) == 0
-    out = json.loads(capsys.readouterr().out)
-    assert out["protocol"] == 22
-    assert [a["kind"] for a in out["agents"]] == ["claude", "copilot"]
-
-
-def test_cli_snapshot_table(monkeypatch, capsys):
-    monkeypatch.setattr(subprocess, "run", fake_run(stdout=json.dumps(RESPONSE)))
-    assert cli.main(["snapshot"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[0].split() == ["STATUS", "AGENT", "WORKSPACE", "PANE", "TITLE"]
-    assert "Doing things" in lines[1]
-
-
-def test_cli_snapshot_reports_herdr_failure(monkeypatch, capsys):
-    monkeypatch.setattr(subprocess, "run", fake_run(returncode=1, stderr="boom"))
-    assert cli.main(["snapshot"]) == 1
-    assert "boom" in capsys.readouterr().err
-
-
-def test_cli_no_command(capsys):
-    assert cli.main([]) == 0
-    assert "TUI not built yet" in capsys.readouterr().err

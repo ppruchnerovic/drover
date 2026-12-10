@@ -4,34 +4,71 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from datetime import UTC, datetime
+from typing import Any
 
-from drover import __version__
-from drover.herdr import HerdrError, HerdrSnapshot, snapshot
+from drover import __version__, fmt
+from drover.collector import Collector
+from drover.herdr import HerdrError, HerdrSnapshot
+from drover.model import AgentRow
 
 
-def format_table(snap: HerdrSnapshot) -> str:
-    rows = [("STATUS", "AGENT", "WORKSPACE", "PANE", "TITLE")]
-    rows += [(a.status, a.kind, a.workspace, a.pane_id, a.title) for a in snap.agents]
-    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
+def make_collector() -> Collector:
+    return Collector()
+
+
+def format_table(rows: list[AgentRow], now: datetime) -> str:
+    """The rows as plain text. LAST is the time since the session file was written (a
+    one-shot snapshot has no status times: every status was set before it started)."""
+    header = ("ST", "AGENT", "PROJECT / BRANCH", "MODEL", "CONTEXT", "SUB", "LAST", "ACTIVITY")
+    table = [header]
+    for r in rows:
+        table.append(
+            (
+                fmt.status_symbol(r.status),
+                r.kind,
+                fmt.project(r),
+                fmt.model(r.model) if r.model else fmt.NONE,
+                fmt.context(r.context),
+                fmt.subagents(r),
+                fmt.duration(now - r.updated_at) if r.updated_at else fmt.NONE,
+                r.activity or fmt.NONE,
+            )
+        )
+    widths = [max(len(row[i]) for row in table) for i in range(len(header) - 1)]
     lines = [
-        "  ".join(c.ljust(w) for c, w in zip(r[:-1], widths, strict=True)) + "  " + r[-1]
-        for r in rows
+        "  ".join(c.ljust(w) for c, w in zip(row[:-1], widths, strict=True)) + "  " + row[-1]
+        for row in table
     ]
     return "\n".join(line.rstrip() for line in lines)
 
 
+def snapshot_dict(
+    snap: HerdrSnapshot | None, rows: list[AgentRow], now: datetime
+) -> dict[str, Any]:
+    return {
+        "generated_at": now.isoformat(),
+        "herdr_version": snap.version if snap else None,
+        "protocol": snap.protocol if snap else None,
+        "agents": [r.to_dict() for r in rows],
+    }
+
+
 def cmd_snapshot(args: argparse.Namespace) -> int:
+    collector = make_collector()
+    now = datetime.now(UTC)
     try:
-        snap = snapshot()
+        rows = collector.refresh(now)
     except HerdrError as exc:
         print(f"drover: {exc}", file=sys.stderr)
         return 1
     if args.json:
-        json.dump(snap.to_dict(), sys.stdout, indent=2)
+        json.dump(snapshot_dict(collector.herdr, rows, now), sys.stdout, indent=2)
         sys.stdout.write("\n")
     else:
-        print(format_table(snap))
+        print(format_table(rows, now))
     return 0
 
 
@@ -52,4 +89,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         print("drover: TUI not built yet; try `drover snapshot`", file=sys.stderr)
         return 0
-    return args.func(args)
+    try:
+        return args.func(args)
+    except BrokenPipeError:
+        # Output piped into `head` and the like: stop quietly, without a traceback.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        return 0

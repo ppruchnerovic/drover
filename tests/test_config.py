@@ -47,3 +47,13 @@ def test_longest_prefix_wins():
     assert window_for("a-b-c-d", table) == 3
     assert window_for("a-bx", table) == 2
     assert default_windows("no-such-kind") == {}
+
+
+def test_refresh_idle_seconds(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text("[refresh]\nidle_seconds = 10\n")
+    assert load_config(p).idle_refresh_seconds == 10.0
+    p.write_text("[refresh]\nidle_seconds = -1\n")
+    assert load_config(p).idle_refresh_seconds == 30.0
+    p.write_text('refresh = "x"\n')
+    assert load_config(p) == Config()

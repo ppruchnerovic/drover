@@ -1,0 +1,41 @@
+"""Shared fixtures: the real adapters over copies of the session fixtures."""
+
+import json
+import os
+import shutil
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from drover import herdr
+from drover.adapters.base import Adapter
+from drover.adapters.claude import ClaudeAdapter
+from drover.adapters.copilot import CopilotAdapter
+from drover.config import Config
+
+FIX = Path(__file__).parent / "fixtures"
+CLAUDE_SID = "00000000-0000-4000-8000-00000000c1a0"
+COPILOT_SID = "00000000-0000-4000-8000-00000000c0b1"
+NOW = datetime(2026, 12, 9, 16, 0, tzinfo=UTC)
+CONFIG = Config()
+
+
+def fixture_snapshot() -> herdr.HerdrSnapshot:
+    return herdr.parse_snapshot(json.loads((FIX / "herdr" / "snapshot.json").read_text()))
+
+
+@pytest.fixture
+def adapters(tmp_path) -> list[Adapter]:
+    """The real adapters over copies of the session fixtures, all files 5 minutes old."""
+    projects = tmp_path / "projects"
+    shutil.copytree(FIX / "claude", projects / "-work-project")
+    state = tmp_path / "session-state"
+    shutil.copytree(FIX / "copilot", state)
+    for p in tmp_path.rglob("*"):
+        t = (NOW - timedelta(minutes=5)).timestamp()
+        os.utime(p, (t, t))
+    return [
+        ClaudeAdapter(projects_dir=projects, config=CONFIG, cache_dir=tmp_path / "cache"),
+        CopilotAdapter(session_state_dir=state, config=CONFIG),
+    ]

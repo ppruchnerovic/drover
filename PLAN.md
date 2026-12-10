@@ -57,9 +57,16 @@ herdr (socket / CLI) ──► HerdrSource ──┐
   `model.py`) holds the adapter's half of `AgentRow`: title, cwd, branch, model,
   context, subagents, activity, recent_tools, updated_at. `jsonl.JsonlTail` does the
   offset/tail reading for every adapter.
-- **Collector** merges the herdr data with adapter details into `AgentRow` objects and
-  refreshes adapters only for files whose mtime changed. Idle agents are refreshed
-  rarely (every 30 s).
+- **Collector** (`collector.py`, built) merges the herdr data with adapter details
+  into `AgentRow` objects, sorted for display. Adapter values win where they exist
+  (cwd, title), herdr's fill the gaps; kinds without an adapter and sessions without
+  files get herdr-only rows, and an adapter that raises affects only its own row.
+  Adapters already re-read only files whose size or mtime changed, so the collector
+  calls them on every refresh for non-idle agents and every `[refresh] idle_seconds`
+  (30 s) for idle ones, plus once when an agent's status changes. Sessions and panes
+  that leave the snapshot are forgotten (`Adapter.forget`). Measured 2026-12-10 with 46
+  live agents: `drover snapshot` takes 0.37-0.50 s wall for the whole process (Python
+  start, herdr 12 ms, first adapter reads 375 ms); a later refresh ~6 ms.
 
 ### Data model (`model.py`)
 
@@ -83,11 +90,12 @@ class Subagent:
 @dataclass
 class AgentRow:
     kind: str                   # "claude" | "copilot" | ...
-    herdr_name: str | None
     pane_id: str
-    workspace: str
+    workspace: str              # herdr workspace label
+    tab: str                    # herdr tab label
     status: str                 # herdr: working|blocked|done|idle|unknown
     status_since: datetime | None
+    status_since_at_least: bool # status was set before drover first saw it ("≥")
     cwd: str
     branch: str | None
     title: str                  # terminal_title_stripped or session name
@@ -97,7 +105,11 @@ class AgentRow:
     activity: str | None        # e.g. "Bash: pytest -q", "Edit src/app.py"
     recent_tools: list[str]
     session_id: str | None
+    updated_at: datetime | None # last write to the session file
+    focused: bool               # herdr's focused pane
 ```
+
+herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
 
 ## Data sources (checked against files on this machine on 2026-12-09)
 
@@ -110,8 +122,14 @@ class AgentRow:
 - For all 44 live Claude and Copilot agents, `agent_session.value` matched an
   on-disk session.
 - Status time: herdr gives sequence numbers, not timestamps. drover records when it
-  first sees each status change and shows "≥ <time since drover start>" for statuses
-  that were already set when it started.
+  first sees each status change and shows "≥ <time since drover first saw it>" for
+  statuses that were already set then (at startup, or for a pane that appears later).
+  A change is a different `agent_status` or a new `state_change_seq`. That field is
+  undocumented in the API schema; on 2026-12-10 it behaved as a global counter that
+  moves only on status changes (unchanged across snapshots while statuses held), so a
+  new value with the same status means the status changed and came back between two
+  refreshes. `completion_seq` ("the current idle transition completed work") is not
+  used yet.
 - Jump: `herdr agent focus <pane_id>`.
 
 ### Claude Code
@@ -294,8 +312,9 @@ drover  ● 1 working  ▲ 0 blocked  ✓ 1 done  · 42 idle                    
   (`placement = "split"`, runs `drover`, keeps the pane open on a crash so the error
   can be read) and one `[[actions]]` "drover: open". Link it with `herdr plugin link`
   during development.
-- Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes` and
-  `[windows]` (extra model windows) so far; refresh intervals and colour thresholds
+- Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes`,
+  `[refresh] idle_seconds` and `[windows]` (extra model windows) so far; the poll
+  interval and colour thresholds
   come with the collector and UI.
 
 ## Layout
@@ -311,6 +330,7 @@ drover/
     config.py             # ~/.config/drover/config.toml
     herdr.py              # snapshot + event subscription, focus
     collector.py
+    fmt.py                # short text forms (tokens, durations, models), CLI and UI
     jsonl.py              # incremental tail reader
     windows.toml          # default model → context window
     windows.py            # window lookup (exact key or longest prefix)
@@ -318,7 +338,7 @@ drover/
     ui/app.py, ui/table.py, ui/detail.py, ui/app.tcss
   tests/
     fixtures/claude/…, fixtures/copilot/…, fixtures/herdr/snapshot.json
-    test_claude.py, test_copilot.py, test_collector.py, test_ui.py
+    conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py, test_ui.py
 ```
 
 ## Steps
@@ -334,8 +354,10 @@ drover/
 3. **Claude adapter** plus tests (context, model, subagents, activity).
 4. **Copilot adapter** plus tests (done; `tools/check_copilot_context.py` compares it
    with the live statuslines).
-5. **Collector**: merge, incremental refresh, status-since tracking; `snapshot --json`
-   now prints full rows.
+5. **Collector** (done): merge, incremental refresh, status-since tracking;
+   `drover snapshot` prints a table (status, agent, project/branch, model, context,
+   subagents running/total, time since the session file was written, activity) and
+   `--json` the full rows plus `herdr_version`, `protocol` and `generated_at`.
 6. **Textual UI**: table, idle folding, detail panel, keys, focus jump. Snapshot tests
    with Textual's `pilot` against fixture data.
 7. **herdr events**: switch from polling to `events.subscribe`; keep the poll fallback.

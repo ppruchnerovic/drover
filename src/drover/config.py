@@ -7,6 +7,9 @@ broken file gives the defaults (with a warning for a broken one), never an error
 [subagents]
 stale_minutes = 30          # a subagent without an end marker counts as running this long
 
+[refresh]
+idle_seconds = 30           # how often idle agents' session files are re-read
+
 [windows]                   # extra or overriding context-window sizes, see windows.toml
 "claude-opus-5-5" = 1_000_000
 ```
@@ -26,6 +29,7 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Config:
     subagent_stale_minutes: float = 30.0
+    idle_refresh_seconds: float = 30.0
     windows: dict[str, int] = field(default_factory=dict)
 
 
@@ -45,13 +49,21 @@ def load_config(path: Path | None = None) -> Config:
         return Config()
 
     defaults = Config()
-    stale = data.get("subagents", {}).get("stale_minutes", defaults.subagent_stale_minutes)
-    if not isinstance(stale, int | float) or isinstance(stale, bool) or stale < 0:
-        log.warning("ignoring subagents.stale_minutes = %r in %s", stale, path)
-        stale = defaults.subagent_stale_minutes
+    stale = _number(data, "subagents", "stale_minutes", defaults.subagent_stale_minutes, path)
+    idle = _number(data, "refresh", "idle_seconds", defaults.idle_refresh_seconds, path)
     windows = {
         str(k): v
         for k, v in data.get("windows", {}).items()
         if isinstance(v, int) and not isinstance(v, bool) and v > 0
     }
-    return Config(subagent_stale_minutes=float(stale), windows=windows)
+    return Config(subagent_stale_minutes=stale, idle_refresh_seconds=idle, windows=windows)
+
+
+def _number(data: dict, section: str, key: str, default: float, path: Path) -> float:
+    """A non-negative number from `[section] key`, else `default` (with a warning if set)."""
+    table = data.get(section, {})
+    value = table.get(key, default) if isinstance(table, dict) else default
+    if not isinstance(value, int | float) or isinstance(value, bool) or value < 0:
+        log.warning("ignoring %s.%s = %r in %s", section, key, value, path)
+        return default
+    return float(value)
