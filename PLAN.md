@@ -256,6 +256,12 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
     0.03-0.05 ms, listing 2 of 222 subagents; after, 40-58 ms (the 102 agents missing
     from the run file are read once) and 0.4-0.5 ms, listing all 222. All 25 sessions
     with runs: 439 ms on the first pass, 4.2 ms after.
+  - Checked live 2026-12-10 with a 3-agent run in a live session: while it ran, `drover
+    snapshot --json` showed the run `running` under its launch name with 2 agents
+    running and 1 done, and no run file existed yet. After it ended (7 s), the run file
+    (`completed`, same `taskId` as the task-notification) was there and drover showed
+    the run `done`, 0/3 running, 3 done, with the run file's tokens; the detail panel
+    showed one `✓ workflow` line with "0 running / 3 · 3 done".
 - Activity: last `tool_use` block in the main thread → `"<name>: <short input>"`
   (Bash command, file path relative to cwd, Agent description), truncated to 80
   characters. Recent tools: the last 5.
