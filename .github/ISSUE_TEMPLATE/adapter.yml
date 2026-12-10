@@ -1,0 +1,58 @@
+name: Agent support or session format change
+description: Support a new agent kind, or a Claude Code / Copilot CLI version changed its session files.
+labels: [adapter]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        drover reads the agents' own session files, whose formats are undocumented and
+        change between versions. A scrubbed sample of the new format is what makes a fix
+        possible: CONTRIBUTING.md ("Test fixtures") says how to make one with
+        `tools/scrub_fixtures.py`. **Never paste a raw session file:** it holds your
+        prompts, the agent's outputs and whatever secrets passed through them.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about
+      options:
+        - A session format change in Claude Code
+        - A session format change in Copilot CLI
+        - A new agent kind
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent and version
+      description: The agent's name and the version that changed or that you use, for example `claude --version`.
+      placeholder: Copilot CLI 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: drover-version
+    attributes:
+      label: drover version
+      description: "`drover --version`"
+      placeholder: drover 0.1.0
+  - type: textarea
+    id: what-changed
+    attributes:
+      label: What changed, or what drover should show
+      description: |
+        For a format change: what drover now shows wrong or misses, and the last version
+        where it was right, if you know it. For a new agent kind: whether herdr already
+        detects it, and where it keeps its session files (with your home directory
+        replaced by `~`).
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Scrubbed sample
+      description: |
+        For Claude Code or Copilot CLI: a slice of the session file made with
+        `python3 -I tools/scrub_fixtures.py claude|copilot ...`, which keeps structure
+        and numbers only. For a new agent kind, which the scrubber does not know: a few
+        lines with every string value replaced by `REDACTED`. Read it before you paste
+        it: the scrubber cannot know every private string. Attach a file if it is long.
+      render: text

@@ -8,7 +8,10 @@ wrong, fix it in the same pull request.
 ## Ground rules
 
 - Use [GitHub Issues](https://github.com/ppruchnerovic/drover/issues) for bugs and
-  ideas, and pull requests for changes. Open an issue before a large change so the
+  ideas, and pull requests for changes. The issue forms ask for what a report needs:
+  **Bug report** for something drover shows wrong or a crash, **Agent support or
+  session format change** for a new agent kind or a Claude Code or Copilot CLI version
+  that changed its session files. Open an issue before a large change so the
   approach can be agreed first; small fixes can go straight to a pull request. The
   maintainer tracks their own work with [beads](https://github.com/gastownhall/beads)
   (`.beads/`); you do not need it.
@@ -36,7 +39,8 @@ error behind a TLS-inspecting proxy, add `--native-tls`.
 
 ## The gates
 
-All three must pass before a commit, and CI runs them on every pull request:
+All three must pass before a commit. CI (`.github/workflows/tests.yml`) runs them on
+every pull request and push to `main`, on Linux and macOS with Python 3.12 and 3.13:
 
 ```bash
 uv run pytest -q
@@ -121,4 +125,5 @@ says what each does). Run the herdr ones only in a throwaway herdr session
   `docs`, `test`, `refactor`, `chore`, `ci`.
 - One branch per change, based on `main`. Keep a pull request to one topic.
 - Say in the pull request how you checked it: the gates, and for UI or herdr changes
-  what you ran by hand.
+  what you ran by hand. The pull request template has a checklist for the rest
+  (changelog, docs, screenshot, fixtures).
