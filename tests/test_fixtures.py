@@ -9,6 +9,7 @@ from drover.herdr import parse_snapshot
 FIX = Path(__file__).parent / "fixtures"
 CLAUDE_SID = "00000000-0000-4000-8000-00000000c1a0"
 COPILOT_SID = "00000000-0000-4000-8000-00000000c0b1"
+CLAUDE_WF_SID = "00000000-0000-4000-8000-00000000c1f0"
 
 
 def test_no_private_strings():
@@ -55,3 +56,20 @@ def test_copilot_has_main_and_subagent_usage():
     assert any("agentId" not in e for e in usage)
     types = {e["type"] for e in events}
     assert {"subagent.started", "subagent.completed", "tool.execution_start"} <= types
+
+
+def test_claude_workflow_run_in_progress():
+    """One run of seven agents, made a run in progress by tools/fixture_variants.py."""
+    session = FIX / "claude" / CLAUDE_WF_SID
+    run = session / "subagents" / "workflows" / "wf_60f8bd7b-aac"
+    journal = [json.loads(line) for line in (run / "journal.jsonl").open()]
+    types = [e["type"] for e in journal]
+    assert types.count("started") == 7 and types.count("result") == 4
+    assert types.count("failed") == 1 and types[0] == "launched"
+    assert len(list(run.glob("agent-*.meta.json"))) == len(list(run.glob("agent-*.jsonl"))) == 7
+    assert not (session / "workflows").exists()  # the run file is written at the end
+    parent = (FIX / "claude" / f"{CLAUDE_WF_SID}.jsonl").read_text()
+    assert '"async_launched"' in parent and "<task-notification>" not in parent
+    end = json.loads((FIX / "claude-workflow-end" / "wf_60f8bd7b-aac.json").read_text())
+    progress = [x["state"] for x in end["workflowProgress"] if x["type"] == "workflow_agent"]
+    assert sorted(progress) == ["done"] * 6 + ["error"]

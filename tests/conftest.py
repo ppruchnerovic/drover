@@ -1,5 +1,6 @@
 """Shared fixtures: the real adapters over copies of the session fixtures."""
 
+import dataclasses
 import json
 import os
 import shutil
@@ -17,12 +18,24 @@ from drover.config import Config
 FIX = Path(__file__).parent / "fixtures"
 CLAUDE_SID = "00000000-0000-4000-8000-00000000c1a0"
 COPILOT_SID = "00000000-0000-4000-8000-00000000c0b1"
+CLAUDE_WF_SID = "00000000-0000-4000-8000-00000000c1f0"  # a session with a workflow run
 NOW = datetime(2026, 12, 9, 16, 0, tzinfo=UTC)
 CONFIG = Config()
 
 
 def fixture_snapshot() -> herdr.HerdrSnapshot:
     return herdr.parse_snapshot(json.loads((FIX / "herdr" / "snapshot.json").read_text()))
+
+
+def with_workflow_agent(snap: herdr.HerdrSnapshot, pane_id: str) -> herdr.HerdrSnapshot:
+    """The snapshot with `pane_id` working in the fixture session that runs a workflow."""
+    agents = [
+        dataclasses.replace(a, session_id=CLAUDE_WF_SID, status="working")
+        if a.pane_id == pane_id
+        else a
+        for a in snap.agents
+    ]
+    return dataclasses.replace(snap, agents=agents)
 
 
 @pytest.fixture

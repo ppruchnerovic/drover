@@ -31,6 +31,18 @@ class Subagent:
     state: SubagentState
     tokens: int | None
     started_at: datetime | None
+    workflow: str | None = None  # the ID of the workflow run that started it, if any
+
+
+@dataclass
+class WorkflowRun:
+    """A workflow run of a session; its agents are the subagents whose `workflow` is
+    this `id`."""
+
+    id: str
+    name: str  # the workflow's name, else the run ID
+    state: SubagentState  # running until the run ends; done, failed or unknown after
+    started_at: datetime | None
 
 
 @dataclass
@@ -47,7 +59,8 @@ class SessionDetails:
     branch: str | None = None
     model: str | None = None
     context: ContextUsage | None = None
-    subagents: list[Subagent] = field(default_factory=list)
+    subagents: list[Subagent] = field(default_factory=list)  # with workflow agents
+    workflows: list[WorkflowRun] = field(default_factory=list)
     activity: str | None = None  # last tool call, e.g. "Bash: pytest -q"
     recent_tools: list[str] = field(default_factory=list)  # oldest first, activity last
     updated_at: datetime | None = None  # mtime of the main session file
@@ -83,6 +96,7 @@ class AgentRow:
     session_id: str | None
     updated_at: datetime | None = None  # last write to the session file
     focused: bool = False  # herdr's focused pane
+    workflows: list[WorkflowRun] = field(default_factory=list)
 
     @property
     def running_subagents(self) -> int:

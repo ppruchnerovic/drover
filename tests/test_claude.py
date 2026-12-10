@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from drover.adapters.base import Adapter
-from drover.adapters.claude import ClaudeAdapter, describe_tool, subagent_state
+from drover.adapters.claude import (
+    ClaudeAdapter,
+    describe_tool,
+    subagent_state,
+    workflow_agent_state,
+)
 from drover.config import Config
 from drover.statusline_cache import read_statusline_cache
 
@@ -395,3 +400,161 @@ def test_broken_statusline_cache_is_ignored(projects, body):
     path.write_text(body)
     assert read_statusline_cache(path, NOW) is None
     assert adapter(projects).read(SID, NOW).context.exact is False
+
+
+# Workflow runs (fixture: one run in progress, see tests/fixtures/README.md)
+
+WF_SID = "00000000-0000-4000-8000-00000000c1f0"
+RUN = "wf_60f8bd7b-aac"
+RUN_TASK = "w8pqxjttn"
+WF_RUNNING = ("a1d86d3122a0ed4ef", "a7414327e90b3dc72")
+WF_FAILED = "a1ec5e83b32b8ad50"
+RUN_END = FIX.parent / "claude-workflow-end" / f"{RUN}.json"
+
+
+def run_dir(projects: Path) -> Path:
+    return projects / "-work-project" / WF_SID / "subagents" / "workflows" / RUN
+
+
+def end_run(projects: Path) -> None:
+    """What Claude Code writes when the run ends: the run file."""
+    dst = projects / "-work-project" / WF_SID / "workflows" / RUN_END.name
+    dst.parent.mkdir()
+    shutil.copy(RUN_END, dst)
+
+
+def notify(projects: Path, status: str) -> None:
+    note = f"<task-notification><task-id>{RUN_TASK}</task-id><status>{status}</status>"
+    append(
+        projects / "-work-project" / f"{WF_SID}.jsonl",
+        {"type": "queue-operation", "operation": "enqueue", "content": note},
+    )
+
+
+def states(details) -> dict[str, str]:
+    return {s.id: s.state for s in details.subagents}
+
+
+def test_workflow_agents_from_the_fixture(projects):
+    d = adapter(projects).read(WF_SID, NOW)
+    assert [s.workflow for s in d.subagents] == [RUN] * 7
+    assert {s.agent_type for s in d.subagents} == {"workflow-subagent"}
+    assert {s.model for s in d.subagents} == {"claude-opus-5-5"}
+    assert all(s.tokens and s.started_at for s in d.subagents)
+    st = states(d)
+    assert sorted(st.values()) == ["done"] * 4 + ["failed"] + ["running"] * 2
+    assert [a for a, s in st.items() if s == "running"] == sorted(WF_RUNNING)
+    assert st[WF_FAILED] == "failed"
+    (run,) = d.workflows
+    # The name comes from the Workflow tool result in the parent transcript.
+    assert (run.id, run.name, run.state) == (RUN, "example-workflow", "running")
+    assert run.started_at == min(s.started_at for s in d.subagents)
+
+
+def test_stale_workflow_agent_becomes_unknown(projects):
+    set_mtime(run_dir(projects) / f"agent-{WF_RUNNING[1]}.jsonl", NOW - timedelta(minutes=31))
+    a = adapter(projects)
+    st = states(a.read(WF_SID, NOW))
+    assert (st[WF_RUNNING[0]], st[WF_RUNNING[1]]) == ("running", "unknown")
+    # With nothing written for longer than stale_minutes, the run is unknown too.
+    later = a.read(WF_SID, NOW + timedelta(minutes=30))
+    assert set(states(later).values()) == {"done", "failed", "unknown"}
+    assert later.workflows[0].state == "unknown"
+
+
+def test_workflow_agent_without_transcript_yet_is_running(projects):
+    # The journal says "started" before the agent's transcript exists.
+    (run_dir(projects) / f"agent-{WF_RUNNING[1]}.jsonl").unlink()
+    d = adapter(projects).read(WF_SID, NOW)
+    sub = next(s for s in d.subagents if s.id == WF_RUNNING[1])
+    assert (sub.state, sub.tokens, sub.started_at) == ("running", None, None)
+
+
+def test_workflow_run_file_ends_the_run(projects):
+    a = adapter(projects)
+    a.read(WF_SID, NOW)
+    end_run(projects)
+    d = a.read(WF_SID, NOW)
+    assert sorted(states(d).values()) == ["done"] * 6 + ["failed"]
+    assert states(d)[WF_FAILED] == "failed"  # "error" in the run file
+    (run,) = d.workflows
+    assert (run.name, run.state) == ("example-workflow", "done")
+    assert run.started_at == datetime(2026, 10, 6, 21, 33, 8, 314000, tzinfo=UTC)
+
+
+def test_ended_run_is_read_from_its_run_file_only(projects):
+    end_run(projects)
+    a = adapter(projects)
+    d = a.read(WF_SID, NOW)
+    run = a._sessions[WF_SID].workflows[RUN]
+    assert all(f.tail.offset is None for f in run.agents.values())  # transcripts not read
+    sub = next(s for s in d.subagents if s.id == WF_RUNNING[0])
+    assert (sub.state, sub.tokens, sub.model) == ("done", 9622, "claude-opus-5-5")
+    assert sub.started_at == datetime(2026, 10, 6, 21, 33, 8, 372000, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("status", "open_agents", "run_state"),
+    [("killed", "failed", "failed"), ("completed", "unknown", "done")],
+)
+def test_task_notification_ends_the_run(projects, status, open_agents, run_state):
+    a = adapter(projects)
+    a.read(WF_SID, NOW)
+    notify(projects, status)
+    d = a.read(WF_SID, NOW)
+    st = states(d)
+    assert [st[x] for x in WF_RUNNING] == [open_agents] * 2
+    assert st[WF_FAILED] == "failed"
+    assert d.workflows[0].state == run_state
+
+
+def test_new_workflow_agents_and_runs_are_picked_up(projects):
+    a = adapter(projects)
+    assert len(a.read(WF_SID, NOW).subagents) == 7
+    new = "a0123456789abcdef"
+    append(run_dir(projects) / "journal.jsonl", {"type": "started", "agentId": new, "label": "x"})
+    append(run_dir(projects) / f"agent-{new}.jsonl", assistant("m1", "claude-haiku-5-5", (1, 2, 3)))
+    sub = next(s for s in a.read(WF_SID, NOW).subagents if s.id == new)
+    assert (sub.name, sub.state, sub.tokens, sub.model) == ("x", "running", 6, "claude-haiku-5-5")
+    # A second run: its folder appears under subagents/workflows/.
+    other = run_dir(projects).parent / "wf_00000000-abc"
+    other.mkdir()
+    append(other / "journal.jsonl", {"type": "launched"}, {"type": "started", "agentId": new})
+    d = a.read(WF_SID, NOW)
+    assert sorted(w.id for w in d.workflows) == ["wf_00000000-abc", RUN]
+    assert next(w for w in d.workflows if w.id != RUN).name == "wf_00000000-abc"  # no name
+    assert len(d.subagents) == 9
+
+
+@pytest.mark.parametrize(
+    "run_file", ["", "not json", "[1]", '{"status": "completed", "workflowProgress": 3}']
+)
+def test_odd_run_files_do_not_break_the_run(projects, run_file):
+    path = projects / "-work-project" / WF_SID / "workflows" / f"{RUN}.json"
+    path.parent.mkdir()
+    path.write_text(run_file)
+    d = adapter(projects).read(WF_SID, NOW)
+    assert len(d.subagents) == 7
+    ended = run_file.startswith("{")
+    assert d.workflows[0].state == ("done" if ended else "running")
+
+
+@pytest.mark.parametrize(
+    ("progress", "journal", "run_status", "age_min", "state"),
+    [
+        ("done", "failed", None, 1, "done"),  # the run file is final
+        ("error", None, "completed", 1, "failed"),
+        ("killed", None, "completed", 1, "failed"),
+        (None, "result", None, 99, "done"),
+        (None, "failed", None, 1, "failed"),
+        (None, None, "completed", 1, "unknown"),  # the run ended without it
+        (None, None, "stopped", 1, "failed"),
+        (None, None, None, 29, "running"),
+        (None, None, None, 31, "unknown"),
+        ("queued", None, None, 1, "running"),  # an unknown run-file state is ignored
+    ],
+)
+def test_workflow_agent_state_rules(progress, journal, run_status, age_min, state):
+    written = NOW - timedelta(minutes=age_min)
+    got = workflow_agent_state(progress, journal, run_status, written, NOW, timedelta(minutes=30))
+    assert got == state

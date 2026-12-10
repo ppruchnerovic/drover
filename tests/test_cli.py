@@ -4,7 +4,7 @@ import subprocess
 from datetime import timedelta
 
 import pytest
-from conftest import FIX, NOW, fixture_snapshot
+from conftest import FIX, NOW, fixture_snapshot, with_workflow_agent
 
 from drover import cli, fmt
 from drover.collector import Collector
@@ -32,6 +32,33 @@ def test_snapshot_json(fixture_collector, capsys):
     states = [s["state"] for s in claude["subagents"]]
     assert claude["running_subagents"] == states.count("running") == 0
     assert claude["status_since_at_least"] is True
+
+
+def test_snapshot_json_lists_workflow_agents(monkeypatch, adapters, capsys):
+    def source():
+        return with_workflow_agent(fixture_snapshot(), "wGH:p1")
+
+    monkeypatch.setattr(
+        cli, "make_collector", lambda: Collector(adapters=adapters, source=source, config=Config())
+    )
+    assert cli.main(["snapshot", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    (row,) = [a for a in out["agents"] if a["pane_id"] == "wGH:p1"]
+    assert len(row["subagents"]) == 7
+    assert {s["workflow"] for s in row["subagents"]} == {"wf_60f8bd7b-aac"}
+    assert {s["agent_type"] for s in row["subagents"]} == {"workflow-subagent"}
+    # The CLI uses the real clock: the fixture's running agents and its run are stale.
+    states = sorted(s["state"] for s in row["subagents"])
+    assert states == ["done"] * 4 + ["failed"] + ["unknown"] * 2
+    (run,) = row["workflows"]
+    assert (run["id"], run["name"], run["state"]) == (
+        "wf_60f8bd7b-aac",
+        "example-workflow",
+        "unknown",
+    )
+    assert run["started_at"].startswith("2026-10-06T21:33")
+    others = [a for a in out["agents"] if a["pane_id"] != "wGH:p1"]
+    assert all(a["workflows"] == [] for a in others)
 
 
 def test_snapshot_warns_about_an_unknown_protocol(monkeypatch, adapters, capsys):

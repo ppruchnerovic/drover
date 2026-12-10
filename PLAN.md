@@ -87,6 +87,14 @@ class Subagent:
     state: Literal["running", "done", "failed", "unknown"]
     tokens: int | None
     started_at: datetime | None
+    workflow: str | None        # ID of the workflow run that started it (Claude)
+
+@dataclass
+class WorkflowRun:              # Claude workflow run; its agents are in subagents
+    id: str                     # wf_<id>
+    name: str                   # workflow name, else the run ID
+    state: Literal["running", "done", "failed", "unknown"]
+    started_at: datetime | None
 
 @dataclass
 class AgentRow:
@@ -102,12 +110,13 @@ class AgentRow:
     title: str                  # terminal_title_stripped or session name
     model: str | None
     context: ContextUsage | None
-    subagents: list[Subagent]
+    subagents: list[Subagent]   # plain and workflow agents
     activity: str | None        # e.g. "Bash: pytest -q", "Edit src/app.py"
     recent_tools: list[str]
     session_id: str | None
     updated_at: datetime | None # last write to the session file
     focused: bool               # herdr's focused pane
+    workflows: list[WorkflowRun]
 ```
 
 herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
@@ -200,9 +209,53 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   completed; `running` if `finished` is absent and the subagent jsonl changed in the
   last 30 minutes (`[subagents] stale_minutes` in the config); otherwise `unknown`
   (stale: killed or the session ended).
-- Not covered yet: workflow subagents live one level deeper, in
-  `<session_id>/subagents/workflows/wf_<id>/agent-<id>.{jsonl,meta.json}` (880 locally).
-  Phase 1 lists only `subagents/agent-*`.
+- Workflow runs (drover-yjc.10, checked 2026-12-10 on all 56 local runs, 880 agents in
+  25 sessions; all 56 ended `completed`, none was killed or still running):
+  - Files: `<session_id>/subagents/workflows/wf_<id>/` holds `journal.jsonl` and
+    `agent-<id>.{jsonl,meta.json}` per agent; `<session_id>/workflows/wf_<id>.json` is
+    the run file, written when the run ends (never older than its journal). Not read:
+    `<session_id>/workflows/scripts/` (the scripts).
+  - Start: the parent's `Workflow` tool call gets a `toolUseResult` with `status:
+    async_launched`, `runId` (= the folder name), `taskId` (9 characters, not the run
+    ID) and `workflowName`. End: a `<task-notification>` for the `taskId` (all
+    `completed` locally), like a background subagent's.
+  - Journal lines: `launched` (no other key; the first line of 51 runs), then per agent
+    `started` (`agentId`, `key`, and on newer runs `label` and `phase`) and `result`
+    (`agentId`, `key`, `result`: the agent's output). Only one `failed` line exists
+    (`type`, `key`, `agentId`); that agent is `done` in its run file.
+  - Agent meta files: `agentType` is always `workflow-subagent`; no `finished`, no
+    `toolUseId`; `description` and `workflowPhase` (356 newer agents) equal the journal's
+    `label` and `phase`; `model` is an alias (`sonnet`) on 50.
+  - Run file: `status`, `taskId`, `workflowName`, `startTime` (epoch ms), `agentCount`,
+    `durationMs`, `totalTokens` and `workflowProgress`: `workflow_phase` entries and one
+    `workflow_agent` entry per agent with `agentId`, `label`, `state` (`done` 765,
+    `error` 12), `model` (full ID), `tokens`, `startedAt` (epoch ms). Its `tokens` equals
+    the agent's last context (input + cache creation + cache read) within 3 % (median
+    ratio 1.00 over 771 agents), and `startedAt` the transcript's first timestamp within
+    2 s for 761 of 771. The 12 `error` agents have no journal end line. One run of 210
+    agents lists only 108 in `workflowProgress` (= its `agentCount`); of the other 102,
+    76 have a journal `result` and 26 nothing.
+  - Rules (`workflow_agent_state`): the run file's state when it has the agent (`done`;
+    `error`, `failed`, `killed`, `stopped` → failed); else the journal end (`result` →
+    done, `failed` → failed); else, if the run has ended (run file, or the task
+    notification), unknown, or failed when it ended `failed`, `killed` or `stopped`;
+    else running if the agent's transcript (or, before that exists, the journal) changed
+    in the last `stale_minutes`, otherwise unknown. A run is running until it ends
+    (while its journal or an agent is fresh, else unknown), then done (`completed`) or
+    failed. Name: the run file's `workflowName`, else the launch result's, else the run
+    ID. Over all local runs: 841 done, 12 failed, 27 unknown, which equals a count
+    straight from the journals and run files.
+  - Reading: runs are listed again only when `subagents/workflows/` changes; the
+    journal is read incrementally. Agents of a running run are read like plain
+    subagents (model, tokens, start), from the last 256 KB of their transcript (enough
+    for the last usage of all 880 agents; 128 KB misses 14), until their journal end
+    line. Once the run file exists its `workflowProgress` gives model, tokens and start,
+    and the agent transcripts are not opened (agents it does not list are read once).
+  - Cost (2026-12-10, the session with the largest run, 210 + 10 agents, 23 MB of agent
+    transcripts): before, the first read took 7-9 ms and a read with nothing changed
+    0.03-0.05 ms, listing 2 of 222 subagents; after, 40-58 ms (the 102 agents missing
+    from the run file are read once) and 0.4-0.5 ms, listing all 222. All 25 sessions
+    with runs: 439 ms on the first pass, 4.2 ms after.
 - Activity: last `tool_use` block in the main thread → `"<name>: <short input>"`
   (Bash command, file path relative to cwd, Agent description), truncated to 80
   characters. Recent tools: the last 5.
@@ -357,9 +410,16 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   pane), one for its state (status and time, kind, model, context in tokens, time since
   the last write), then the subagents (running first, then failed, unknown, done; at
   most 6 lines and a "+ N more" count) and the recent tools on one line, newest first so
-  that a narrow panel cuts off the oldest. Subagents are a flat list: the session files
-  do not say which subagent started which. On the fold line it counts the idle agents
-  per kind.
+  that a narrow panel cuts off the oldest. Plain subagents are a flat list: the session
+  files do not say which subagent started which. A Claude workflow run is one line
+  among them (`workflow`, its name, `R running / T` and its done, failed and unknown
+  counts, sorted by the run's own state), with its agents that are not done indented
+  under it; its done agents are only counted. The 6-line cap counts run lines too, and
+  "+ N more" counts the agents whose line did not fit (all agents of a run whose line
+  did not fit). A run can have hundreds of agents, so a flat list would show six
+  identical `workflow-subagent` lines and "+ 200 more" without saying which run they
+  belong to or how far it is. The header and the SUB column count every agent, plain and
+  workflow alike. On the fold line it counts the idle agents per kind.
 - Data: `Collector.refresh()` every `[refresh] poll_seconds` (5 s) in a thread, so the
   first screen is drawn before the data is there; the clock and the times are redrawn
   every second from the rows in memory. When herdr cannot be reached, a line under the
@@ -434,7 +494,8 @@ drover/
     ui/detail.py          # detail panel for the selected agent
     ui/app.tcss
   tests/
-    fixtures/claude/…, fixtures/copilot/…, fixtures/herdr/snapshot.json
+    fixtures/claude/…, fixtures/claude-workflow-end/…, fixtures/copilot/…,
+    fixtures/herdr/snapshot.json
     conftest.py, test_claude.py, test_copilot.py, test_collector.py, test_cli.py,
     test_ui.py            # Textual pilot tests over the fixtures
     test_events.py        # EventStream and the UI against a fake herdr socket
@@ -475,6 +536,9 @@ drover/
 10. **Exact Copilot context** (done, drover-yjc.12): the same opt-in cache, written by
     the private-copilot-repo statusline (TICKET) to `~/.cache/drover/copilot/`, read with the
     Claude cache code.
+11. **Claude workflow runs** (done, drover-yjc.10): workflow agents from the run journal
+    and run file, grouped under their run in the detail panel; fixture
+    `claude/…c1f0` plus `claude-workflow-end/`.
 
 ## Done when
 

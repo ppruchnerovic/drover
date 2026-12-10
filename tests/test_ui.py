@@ -4,7 +4,7 @@ import dataclasses
 from datetime import timedelta
 
 import pytest
-from conftest import NOW, fixture_snapshot
+from conftest import NOW, fixture_snapshot, with_workflow_agent
 from rich.text import Text
 from textual.widgets import Input, Static
 
@@ -12,7 +12,7 @@ from drover import cli
 from drover.collector import Collector
 from drover.config import Config
 from drover.herdr import HerdrError
-from drover.model import ContextUsage, Subagent
+from drover.model import ContextUsage, Subagent, WorkflowRun
 from drover.ui import app as ui_app
 from drover.ui.app import DroverApp, summary_text
 from drover.ui.detail import MAX_SUBAGENTS, DetailPanel, subagent_lines
@@ -186,6 +186,45 @@ def test_subagent_lines_cap(adapters):
     assert lines[-1].strip() == "+ 4 more: 4 done"
 
 
+def test_subagent_lines_group_workflow_runs():
+    def sub(i, state, run=None, kind="general-purpose"):
+        started = NOW - timedelta(minutes=i)
+        agent_type = "workflow-subagent" if run else kind
+        return Subagent(
+            f"a{i}", f"task {i}", agent_type, "claude-sonnet-5-5", state, 9_000, started, run
+        )
+
+    plain = [sub(1, "running"), sub(2, "done", kind="Explore")]
+    run1 = ["running", "running", "failed", "done", "done", "unknown", "done"]
+    agents = [sub(10 + i, s, "wf_1") for i, s in enumerate(run1)]
+    agents += [sub(30 + i, "done", "wf_2") for i in range(4)]
+    runs = [
+        WorkflowRun("wf_1", "review-changes", "running", NOW - timedelta(minutes=14)),
+        WorkflowRun("wf_2", "deep-research", "done", NOW - timedelta(hours=2)),
+    ]
+    lines = [line.plain for line in subagent_lines(plain + agents, NOW, runs)]
+    assert lines == [
+        "   ● general-purpose  task 1          sonnet-5.5    9k tok  1m00",
+        "   ● workflow         review-changes  "
+        "2 running / 7 · 3 done · 1 failed · 1 unknown  14m00",
+        "     ● task 10                        sonnet-5.5    9k tok  10m00",
+        "     ● task 11                        sonnet-5.5    9k tok  11m00",
+        "     ✗ task 12                        sonnet-5.5    9k tok  failed",
+        "     ? task 15                        sonnet-5.5    9k tok  unknown",
+        # The Explore agent and the done run (4 agents) did not fit.
+        "   + 5 more: 5 done",
+    ]
+    assert len(lines) == MAX_SUBAGENTS + 1
+    # Without the run list (or with an agent of an unlisted run) the run ID is the name.
+    lines = [line.plain for line in subagent_lines(agents[:7], NOW)]
+    assert lines[0].split()[:3] == ["●", "workflow", "wf_1"]
+    # Many running agents in one run: the cut ones are counted, the done ones are not.
+    many = [sub(10 + i, "running", "wf_1") for i in range(9)] + [sub(20, "done", "wf_1")]
+    lines = [line.plain for line in subagent_lines(many, NOW, runs[:1])]
+    assert lines[0].split()[:6] == ["●", "workflow", "review-changes", "9", "running", "/"]
+    assert lines[-1] == "   + 4 more: 4 running"
+
+
 # The app
 
 
@@ -274,6 +313,27 @@ async def test_detail_panel(app):
         assert not panel.display
         await pilot.press("space")
         assert panel.display
+
+
+async def test_detail_panel_groups_a_workflow_run(app, source):
+    source.snap = with_workflow_agent(source.snap, IDLE[2])
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        assert table(app).keys == [COPILOT, CLAUDE, IDLE[2], FOLD_KEY]
+        assert "2/7" in table(app).plain_lines()[2]
+        await pilot.press("down", "down")
+        await pilot.pause()
+        lines = detail(app).splitlines()
+        assert lines[0].endswith(f"· pane {IDLE[2]}")
+        assert lines[2] == " Subagents  2 running / 7"
+        assert " ".join(lines[3].split()[:-1]) == (
+            "● workflow example-workflow 2 running / 7 · 4 done · 1 failed"
+        )
+        members = [line.split() for line in lines[4:7]]
+        assert [m[0] for m in members] == ["●", "●", "✗"]
+        assert all(m[1:3] == ["REDACTED", "opus-5.5"] for m in members)
+        assert members[2][-1] == "failed"
+        assert lines[7].startswith(" Recent tools: Workflow: REDACTED")
 
 
 async def test_r_forces_a_refresh(app):

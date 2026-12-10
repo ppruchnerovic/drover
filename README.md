@@ -68,7 +68,10 @@ The columns: status (`●` working, `▲` blocked, `✓` done, `·` idle), agent
 project and git branch, model, context use, subagents running/total, time in the
 current status, and the last tool call. A `≥` before the time means the status was
 already set when drover first saw it. The detail panel shows the selected agent's
-subagents (type, description, model, state, tokens) and its last tool calls.
+subagents (type, description, model, state, tokens) and its last tool calls. A Claude
+workflow run gets one line there (its name and how many of its agents are running, done,
+failed), with its agents that are not done under it; its agents count in the subagent
+totals like any other subagent.
 
 In a pane narrower than about 85 columns the table drops the model column (the detail
 panel still shows it) and shortens the context bar; below about 65 it shows the context
@@ -128,8 +131,9 @@ The built-in window table is `src/drover/windows.toml`.
   herdr's events so that a status change shows at once (typically under 0.1 s).
   Enter runs `herdr agent focus <pane>`.
 - **Claude Code**: `~/.claude/projects/*/<session_id>.jsonl` for model, context, title
-  and tool calls, `<session_id>/subagents/agent-*.{jsonl,meta.json}` for subagents, and
-  the opt-in cache above for the exact window.
+  and tool calls, `<session_id>/subagents/agent-*.{jsonl,meta.json}` for subagents,
+  `<session_id>/subagents/workflows/wf_*/` and `<session_id>/workflows/wf_*.json` for
+  workflow runs, and the opt-in cache above for the exact window.
 - **Copilot CLI**: `~/.copilot/session-state/<session_id>/events.jsonl` and
   `workspace.yaml`, and the opt-in cache above for the exact context.
 
@@ -147,10 +151,12 @@ have not changed are not read at all. Idle agents are re-read every `idle_second
 - Context numbers are estimates unless the opt-in above is on for that agent kind.
 - Time in status is measured from when drover first saw the status (herdr does not give
   timestamps), hence the `≥`.
-- Claude workflow subagents (`subagents/workflows/`) are not listed yet. Subagents are a
-  flat list: the files do not say which subagent started which.
+- Plain subagents are a flat list: the files do not say which subagent started which.
+  Only workflow agents are grouped, under their run.
 - A subagent that was killed, or whose session died, has no end marker; it shows as
-  running until `stale_minutes` after its last write, then as unknown.
+  running until `stale_minutes` after its last write, then as unknown. A workflow agent
+  without an end shows as unknown (failed if the run was killed) as soon as its run
+  has ended.
 - Below about 60 columns the right edge of the activity column is cut off.
 - No cost, no history, no web view yet (see `PLAN.md` for the later phases).
 

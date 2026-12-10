@@ -205,6 +205,7 @@ def merge(agent: HerdrAgent, status: _Status, details: SessionDetails | None) ->
         session_id=agent.session_id,
         updated_at=d.updated_at,
         focused=agent.focused,
+        workflows=d.workflows,
     )
 
 
