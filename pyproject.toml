@@ -41,7 +41,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 # Only the project: no agent settings, beads database or other local files.
