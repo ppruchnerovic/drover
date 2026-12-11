@@ -121,7 +121,9 @@ true`).
 drover shows the exact numbers for sessions whose file is under a minute old and falls
 back to the estimate otherwise. The CLIs redraw the statusline when something changes;
 `"refreshInterval": 15` also redraws it every 15 s while the agent is idle, which keeps
-the file fresh.
+the file fresh. Copilot CLI reads `statusLine` only when a session starts, so sessions
+that are already running keep their old command until you restart them; a new session
+started with it shows exact numbers in drover from its first message on.
 
 Nothing in the statusline deletes these files (one of about 160 bytes per session).
 drover does: each start (the TUI and `drover snapshot`) deletes the `<session_id>.json`

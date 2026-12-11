@@ -380,6 +380,22 @@ herdr has no per-agent name, so the first draft's `herdr_name` was dropped.
   difference 0.5 points from the statusline text (whole percent; before: all estimated,
   1.3).
   drover prunes this directory with the Claude one (see "Cache pruning" there).
+- Before the first message (drover-col.8, checked 2026-12-11, not built): a new session
+  has its cache file (with `model`, 23,654 tokens of 1,000,000) and a `workspace.yaml`
+  (`cwd`, `git_root`, `branch`, no `name` yet) from the start, but no `events.jsonl`, and
+  herdr has no `agent_session` for its pane. herdr's Copilot integration reports the
+  session ID from Copilot's `SessionStart` hook, and Copilot fires that hook only with
+  the first message, when it also writes `events.jsonl` (the ID was in herdr's snapshot
+  within ~1 s of the message, `events.jsonl` already there). So until the first message
+  drover lists the pane with what herdr knows (project, no model or context), and an
+  adapter-only fallback to the cache file would never run. Not built: the gain (model and
+  ~2 % context of a session that has done nothing yet, for about a second's head start
+  over the normal path) does not pay for the only route found, matching the pane to its
+  session without herdr: `pane.process_info` gives the Copilot process's pid and the
+  session dir holds `inuse.<pid>.lock` (one more undocumented detail, a herdr call per
+  such pane, pid reuse). If Copilot ever fires `SessionStart` at startup, herdr reports
+  the ID at once and the adapter needs only a fallback to the cache file when
+  `events.jsonl` is missing.
 - Checked: `~/.copilot/session-store.db` is not a better source. Its `sessions` table
   lagged ~25 minutes behind live sessions and `assistant_usage_events` was empty. The
   per-session `session.db` holds only workflow/factory tables. Use `events.jsonl`.
@@ -415,10 +431,10 @@ Code (`~/.claude/settings.json` `statusLine`) or Copilot CLI (`~/.copilot/settin
   `tools/check_claude_context.py` showed 22 of 22 agents exact (the estimate within 0.0
   points). Copilot CLI reads `statusLine` only when a session starts: a new session's
   first draw wrote its file (23,648 tokens of a 1,000,000 window, 2 %, before its first
-  message; the payload's session totals were 0 then). drover lists a Copilot session
-  only once its `events.jsonl` exists, which Copilot writes with the first message;
-  after one message drover showed that session exact (25,842 tokens of 1,000,000, the
-  cache file's numbers).
+  message; the payload's session totals were 0 then). drover shows a Copilot session's
+  details only from its first message on, when herdr learns its session ID (see "Before
+  the first message" in the Copilot section); after one message drover showed that
+  session exact (25,842 tokens of 1,000,000, the cache file's numbers).
   Wrapped output was byte-identical to the direct output (5 of 5 runs per CLI, same
   exit code). Time added per refresh (median of 40 runs, real payload and real
   statusline script): Claude 33 ms (65 -> 98 ms), Copilot 42 ms (51 -> 92 ms); with
