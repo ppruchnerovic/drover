@@ -6,7 +6,7 @@ User-visible changes, newest first. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-10
+## [0.1.0] - 2026-12-11
 
 The first release: phase 1 of [`PLAN.md`](PLAN.md).
 
