@@ -1,0 +1,97 @@
+name: Bug report
+description: drover shows something wrong, misses an agent or subagent, or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A security problem (session content leaking, drover
+        changing anything in herdr but the focused pane, writing outside its cache)
+        goes through private reporting instead, see SECURITY.md.
+  - type: input
+    id: drover-version
+    attributes:
+      label: drover version
+      description: "`drover --version`"
+      placeholder: drover 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: herdr-version
+    attributes:
+      label: herdr version
+      description: "`herdr_version` in the output of `drover snapshot --json`"
+      placeholder: 0.9.5
+    validations:
+      required: true
+  - type: dropdown
+    id: agent-kind
+    attributes:
+      label: Agent kind
+      description: The kind of the agent the problem is about.
+      options:
+        - Claude Code
+        - Copilot CLI
+        - Another agent herdr detects
+        - Not about one agent
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      description: "For example `claude --version` or `copilot --version`; for another agent, its name and version."
+      placeholder: 2.1.0
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-detail
+    attributes:
+      label: OS version and terminal
+      placeholder: Ubuntu 24.04, Ghostty
+  - type: input
+    id: pane-width
+    attributes:
+      label: Pane width
+      description: "Columns of the pane drover runs in (`tput cols` there). The table changes its layout with the width."
+      placeholder: "120"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected to see and what you saw. A screenshot helps for the TUI.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start a Claude Code agent in a herdr pane
+        2. Let it start a subagent
+        3. Open drover with the herdr action "drover: open"
+  - type: textarea
+    id: snapshot
+    attributes:
+      label: drover snapshot --json
+      description: |
+        The output of `drover snapshot --json` while the problem shows.
+        **Redact it first:** it holds your directories (`cwd`), branches, workspace and
+        tab names, session titles, and the activity lines (`activity`, `recent_tools`,
+        subagent and workflow descriptions), which can quote file names and commands.
+        Replace those values with `REDACTED` and keep the structure and the numbers.
+      render: json
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output
+      description: A traceback or error text, if there was one. Redact paths and names in it too.
+      render: text

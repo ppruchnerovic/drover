@@ -1,0 +1,8 @@
+{
+ "agentType": "workflow-subagent",
+ "description": "REDACTED",
+ "workflowPhase": "REDACTED",
+ "spawnDepth": 1,
+ "requestShape": "foreground",
+ "requestNonInteractive": false
+}

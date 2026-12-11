@@ -1,0 +1,49 @@
+{
+  "cwd": "/work/project",
+  "session_id": "00000000-0000-4000-8000-00000000c0b1",
+  "session_name": null,
+  "transcript_path": "/work/project/session.jsonl",
+  "model": {
+    "id": "claude-opus-5.5",
+    "display_name": "claude-opus-5.5 \u00b7 medium \u00b7 1M context",
+    "auto_tier": null,
+    "pending_auto_tier": null
+  },
+  "workspace": {
+    "current_dir": "/work/project"
+  },
+  "username": null,
+  "remote": {
+    "connected": false
+  },
+  "version": "1.0.124",
+  "cost": {
+    "total_api_duration_ms": 0,
+    "total_lines_added": 0,
+    "total_lines_removed": 0,
+    "total_duration_ms": 120300,
+    "total_premium_requests": 0
+  },
+  "context_window": {
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "total_cache_read_tokens": 0,
+    "total_cache_write_tokens": 0,
+    "total_tokens": 0,
+    "context_window_size": 1000000,
+    "used_percentage": 0,
+    "remaining_percentage": 100,
+    "remaining_tokens": 1000000,
+    "last_call_input_tokens": 0,
+    "last_call_output_tokens": 0,
+    "total_reasoning_tokens": 0,
+    "current_context_tokens": 23648,
+    "displayed_context_limit": 1000000,
+    "current_context_used_percentage": 2
+  },
+  "ai_used": {
+    "total_nano_aiu": 0,
+    "formatted": "0"
+  },
+  "allow_all_enabled": true
+}

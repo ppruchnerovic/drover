@@ -1,0 +1,36 @@
+# Default context-window size per model, in tokens. drover uses it when the session
+# files do not say how big the window is, and marks the result as estimated.
+#
+# Keys match a model ID exactly or as a prefix (the longest matching key wins), so
+# "claude-opus-5" also covers "claude-opus-5-5". Add or override entries in
+# ~/.config/drover/config.toml under [windows].
+#
+# Claude Code values checked against live statuslines on 2026-12-10 (Opus 5.5,
+# Fable 5.1 and 5.2 all report a 1M window). The others are best guesses.
+
+[claude]
+"claude-opus-5" = 1_000_000
+"claude-fable-5" = 1_000_000
+"claude-sonnet-5" = 1_000_000
+"claude-haiku-5" = 200_000
+"claude-opus-4" = 200_000
+"claude-sonnet-4" = 200_000
+"claude-haiku-4" = 200_000
+
+# Copilot CLI model IDs use dots ("claude-opus-5.5"). These are the windows Copilot shows
+# for the long_context tier: 1M for Claude Opus 5.5 checked against 63 live statuslines on
+# 2026-12-10 (Copilot's displayed_context_limit). The Gemini and GPT values are best
+# guesses from the max_context_window_tokens that Copilot's model.* events report.
+# Sessions on another tier use the prompt limit of their last call instead (see
+# drover.adapters.copilot).
+
+[copilot]
+"claude-opus-5" = 1_000_000
+"claude-sonnet-5" = 1_000_000
+"claude-fable-5" = 1_000_000
+"claude-opus-4" = 200_000
+"claude-sonnet-4" = 200_000
+"claude-haiku-4" = 200_000
+"gemini-4" = 1_048_576
+"gpt-5.6" = 1_050_000
+"gpt-6" = 1_050_000

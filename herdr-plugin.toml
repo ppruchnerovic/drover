@@ -1,0 +1,27 @@
+id = "drover"
+name = "drover"
+# Release: bump together with `version` in pyproject.toml (README "Releasing").
+version = "0.1.0"
+# Checked against herdr 0.9.5 (API protocol 22); drover warns about other protocols.
+min_herdr_version = "0.9.5"
+platforms = ["linux", "macos"]
+description = "Opens drover in a split beside the focused pane: the coding agents in this herdr session, running ones first, with status, context usage, subagents and activity."
+
+# The pane runs the `drover` on PATH: install it with
+# `uv tool install git+https://github.com/ppruchnerovic/drover` (from a checkout:
+# `uv tool install -e .`), then this plugin with `herdr plugin install
+# ppruchnerovic/drover` (from a checkout: `herdr plugin link .`). drover reads the
+# whole session, so it does not care which directory the pane starts in. When it
+# cannot start (not installed, herdr unreachable at start, a crash) the pane stays
+# open until the reader has read the error.
+[[panes]]
+id = "drover"
+title = "drover"
+placement = "split"
+command = ["sh", "-c", "drover || { printf '\\ndrover exited %s. Press Enter to close.' \"$?\"; read -r _; }"]
+
+[[actions]]
+id = "open"
+title = "drover: open"
+contexts = ["pane", "workspace"]
+command = ["sh", "herdr/open.sh"]

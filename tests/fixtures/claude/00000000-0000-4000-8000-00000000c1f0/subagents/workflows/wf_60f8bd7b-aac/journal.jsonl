@@ -1,0 +1,13 @@
+{"type":"launched"}
+{"type":"started","key":"REDACTED","agentId":"a1d86d3122a0ed4ef","label":"REDACTED","phase":"REDACTED"}
+{"type":"started","key":"REDACTED","agentId":"a1ec5e83b32b8ad50","label":"REDACTED","phase":"REDACTED"}
+{"type":"started","key":"REDACTED","agentId":"a42a0a0f933556fb3","label":"REDACTED","phase":"REDACTED"}
+{"type":"started","key":"REDACTED","agentId":"a1533343ab8598c4f","label":"REDACTED","phase":"REDACTED"}
+{"type":"started","key":"REDACTED","agentId":"a3b8af2312731738d","label":"REDACTED","phase":"REDACTED"}
+{"type":"started","key":"REDACTED","agentId":"a9f9b43c7a39442b7","label":"REDACTED","phase":"REDACTED"}
+{"type":"result","key":"REDACTED","agentId":"a3b8af2312731738d","result":"REDACTED"}
+{"type":"result","key":"REDACTED","agentId":"a1533343ab8598c4f","result":"REDACTED"}
+{"type":"result","key":"REDACTED","agentId":"a42a0a0f933556fb3","result":"REDACTED"}
+{"type":"result","key":"REDACTED","agentId":"a9f9b43c7a39442b7","result":"REDACTED"}
+{"type":"failed","key":"REDACTED","agentId":"a1ec5e83b32b8ad50"}
+{"type":"started","key":"REDACTED","agentId":"a7414327e90b3dc72","label":"REDACTED","phase":"REDACTED"}
