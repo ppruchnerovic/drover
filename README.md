@@ -236,6 +236,7 @@ uninstall drover` first. The gates, all three before a commit:
 ```bash
 uv run pytest -q
 uv run ruff check && uv run ruff format --check
+tools/check.sh            # all of them, pytest on Python 3.12 and 3.13
 ```
 
 `PLAN.md` is the design document and [`CHANGELOG.md`](CHANGELOG.md) lists the changes.

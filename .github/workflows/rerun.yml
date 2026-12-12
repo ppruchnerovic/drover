@@ -1,0 +1,77 @@
+name: Re-run jobs without a runner
+
+# GitHub's hosted macOS runners are sometimes short of capacity: a job waits 15 minutes,
+# is cancelled with no step started ("The job was not acquired by Runner of type hosted
+# even after multiple attempts") and the run fails. When a Tests run fails on its first
+# attempt and every job that failed is such a job (the `tests ok` summary aside, which
+# fails with them), this re-runs the run's failed jobs once. Real failures are left
+# alone, and so are runs cancelled by a newer push (their conclusion is `cancelled`, not
+# `failure`). Attempt 2 never triggers another re-run.
+#
+# workflow_run workflows run only from the default branch, with this file as it is on
+# main. Nothing is checked out and no input from the run reaches a shell except through
+# env; the token can only manage Actions runs.
+
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: re-run jobs without a runner
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run the failed jobs if none of them got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          SUMMARY_JOB: tests ok
+        run: |
+          set -euo pipefail
+          # Job names come from the run's tests.yml (a fork's, for a fork's pull
+          # request): print them with workflow commands turned off.
+          echo "::stop-commands::$(openssl rand -hex 16)"
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100")
+          jq -r '.jobs[] | "\(.name): \(.conclusion), \(.steps | length) steps"' <<<"$jobs"
+          # The jobs that neither succeeded nor were skipped, the summary job aside.
+          bad=$(jq -c --arg summary "$SUMMARY_JOB" '[.jobs[]
+            | select(.conclusion != "success" and .conclusion != "skipped" and .name != $summary)]' <<<"$jobs")
+          if [ "$(jq length <<<"$bad")" -eq 0 ]; then
+            echo "Only the summary job failed: nothing to re-run."
+            exit 0
+          fi
+          if [ "$(jq '[.[] | select(.conclusion != "cancelled" or (.steps | length) > 0)] | length' <<<"$bad")" -ne 0 ]; then
+            echo "A job failed or was cancelled after it started: no re-run."
+            exit 0
+          fi
+          echo "No failed job got a runner: re-running the failed jobs once."
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+
+          # GitHub's docs do not say whether "re-run failed jobs" covers cancelled jobs:
+          # check that attempt 2 has them, and fail loudly if it does not.
+          for _ in $(seq 12); do
+            [ "$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_attempt)" -ge 2 ] && break
+            sleep 5
+          done
+          again=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/2/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.run_attempt == 2) | .name]')
+          echo "Jobs in attempt 2: $again"
+          missing=$(jq -r --argjson again "$again" \
+            '.[] | .name | select(. as $n | $again | any(. == $n) | not)' <<<"$bad")
+          if [ -n "$missing" ]; then
+            echo "Attempt 2 did not re-run these cancelled jobs:"
+            echo "$missing"
+            echo "So re-run failed jobs does not cover cancelled jobs here; see CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "Attempt 2 re-runs every job that never got a runner."
