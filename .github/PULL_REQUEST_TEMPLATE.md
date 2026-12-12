@@ -10,9 +10,8 @@
 
 From CONTRIBUTING.md. Tick what applies; delete what does not.
 
-- [ ] `uv run pytest -q` passes
-- [ ] `uv run ruff check` passes
-- [ ] `uv run ruff format --check` passes
+- [ ] `tools/check.sh` passes (ruff, and pytest on Python 3.12 and 3.13), or each of
+      `uv run pytest -q`, `uv run ruff check` and `uv run ruff format --check`
 - [ ] User-visible change: a line under *Unreleased* in `CHANGELOG.md`
 - [ ] `PLAN.md` and the README still true, or fixed here
 - [ ] The table or detail panel looks different: `docs/screenshot.svg` re-rendered with `uv run python tools/render_screenshot.py`

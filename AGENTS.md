@@ -9,6 +9,8 @@ commits). Only the agent-specific rules are here.
 - One branch per change off `main`: `<type>/<bead-id>-<short-desc>`. When the work is
   done: `git switch main && git merge --ff-only <branch>`, then delete the branch.
 - Push, open pull requests or add remotes only when Peter asks.
+- Before you push, run `tools/check.sh` (the gates on Python 3.12 and 3.13). On a pull
+  request, wait for the one check `tests ok`, not for the single test jobs.
 - Never push `refs/dolt/*`. beads' Dolt sync would publish the whole beads database,
   memories included.
 
