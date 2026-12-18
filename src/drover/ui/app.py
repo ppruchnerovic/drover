@@ -14,6 +14,11 @@ working agents (context, activity), which herdr sends no events for.
 
 Nothing here needs a real terminal (no mouse-only actions, no direct terminal writes),
 so the app also runs under `textual serve`.
+
+`popup=True` (`drover --popup`) is for a herdr popup, which lies over the session and
+takes every key until its command exits: enter focuses the agent's pane and then ends
+the app, so that the popup closes and the pane is in front, and esc with no filter to
+clear ends it too.
 """
 
 from __future__ import annotations
@@ -83,8 +88,10 @@ class DroverApp(App[None]):
         clock: Callable[[], datetime] | None = None,
         focus: Callable[[str], None] = herdr.focus,
         events: OpenEvents | None = EventStream.open,
+        popup: bool = False,
     ) -> None:
         super().__init__()
+        self.popup = popup  # in a herdr popup: enter and esc also close drover
         self.config = config or load_config()
         self.collector = collector or Collector(config=self.config)
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -284,7 +291,8 @@ class DroverApp(App[None]):
         self._show_detail(self.clock())
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        """Enter on an agent focuses its herdr pane; on the fold line it unfolds."""
+        """Enter on an agent focuses its herdr pane (and in a popup then closes drover);
+        on the fold line it unfolds."""
         key = event.row_key.value
         if key == FOLD_KEY:
             self.action_toggle_idle()
@@ -295,7 +303,11 @@ class DroverApp(App[None]):
         try:
             await asyncio.to_thread(self.focus_pane, pane_id)
         except HerdrError as exc:
+            # Also in a popup: drover stays, so that the error can be read.
             self.notify(str(exc), title="Could not focus the pane", severity="error")
+            return
+        if self.popup:
+            self.exit()
 
     def action_toggle_idle(self) -> None:
         self.show_idle = not self.show_idle
@@ -313,7 +325,11 @@ class DroverApp(App[None]):
         box.focus()
 
     def action_clear_filter(self) -> None:
+        """Esc clears the filter; in a popup with no filter to clear it closes drover."""
         box = self.query_one("#filter", Input)
+        if self.popup and not box.has_class("shown"):
+            self.exit()
+            return
         box.value = ""
         box.remove_class("shown")
         self.query_one(AgentTable).focus()
@@ -328,11 +344,11 @@ class DroverApp(App[None]):
         self.query_one(AgentTable).focus()
 
 
-def run() -> int:
+def run(popup: bool = False) -> int:
     # Log records go to Textual's devtools console; writing them to stderr would
     # garble the screen.
     logging.basicConfig(level=logging.WARNING, handlers=[TextualHandler()])
     prune_statusline_caches()
-    app = DroverApp()
+    app = DroverApp(popup=popup)
     app.run()
     return app.return_code or 0

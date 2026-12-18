@@ -18,7 +18,9 @@ the agents' own session files.
 
 Phase 1 knows two agents: Claude Code and GitHub Copilot CLI. Other agents that herdr
 detects are listed with what herdr knows about them (status, pane, directory, title).
-drover only reads: the one thing it asks herdr to do is focus a pane.
+drover only reads: the one thing it asks herdr to do is focus a pane. (`drover
+herdr-key`, which you run once if you want a key for it, adds that key to herdr's
+config.)
 
 ## Install
 
@@ -28,6 +30,7 @@ on Linux or macOS.
 ```bash
 uv tool install git+https://github.com/ppruchnerovic/drover   # puts `drover` on your PATH
 herdr plugin install ppruchnerovic/drover                     # optional: the herdr plugin
+drover herdr-key                                              # optional: prefix+a opens drover in a popup
 ```
 
 `uv tool upgrade drover` updates the tool, `herdr plugin update` the plugin. If uv
@@ -38,10 +41,49 @@ drover is not on PyPI. The `drover` package on PyPI is an unrelated project: do 
 
 ### As a herdr plugin
 
-The plugin adds the action **drover: open** to herdr, which opens drover in a split
-beside the focused pane. The pane runs the `drover` found on your PATH, so install the
-tool first. If drover cannot start or crashes, the pane stays open with the error until
-you press Enter. `herdr plugin uninstall drover` removes it again.
+The plugin adds two actions to herdr:
+
+- **drover: open in popup** opens drover in a popup over the session, at 90% of its
+  size. A herdr popup takes every key until it closes, so there `enter` focuses the
+  agent's pane and closes drover, and `esc` or `q` closes it without going anywhere.
+  herdr shows one popup at a time.
+- **drover: open** opens drover in a split beside the focused pane, where it keeps
+  running.
+
+Both run the `drover` found on your PATH, so install the tool first. If drover cannot
+start or crashes, the popup or pane stays open with the error until you press Enter.
+`herdr plugin uninstall drover` removes the plugin again.
+
+### A key for the popup
+
+A herdr plugin cannot bring its own keys, so `drover herdr-key` adds one to herdr's
+config for you:
+
+```bash
+drover herdr-key              # prefix+a (ctrl+b, then a) opens drover in a popup
+drover herdr-key ctrl+alt+a   # another key, in herdr's key syntax; changes it later too
+drover herdr-key --remove     # takes the key out again
+```
+
+It appends this block to `~/.config/herdr/config.toml` (`$HERDR_CONFIG_PATH` respected)
+and asks the running herdr to reload its config:
+
+```toml
+# >>> drover >>>
+[[keys.command]]
+key = "prefix+a"
+type = "plugin_action"
+command = "drover.popup"
+description = "drover: agents in a popup"
+# <<< drover <<<
+```
+
+The rest of the file stays as it is, and the old file is kept beside it as
+`config.toml.bak-<date>-<time>`. Nothing is written when the config already binds the
+key to something else, when it is not valid TOML, or when the block is already there.
+drover only knows the bindings in your config, not herdr's built-in ones: `prefix+a` is
+free in herdr 0.9.5, for another key look at herdr's help (`prefix+?`) first. You can
+also add the block by hand.
 
 ### On its own
 
@@ -53,19 +95,22 @@ drover                    # the TUI
 drover snapshot           # the agents once, as a table
 drover snapshot --json    # the same as JSON, for scripts
 drover statusline claude  # statusline command that saves the exact context, see below
+drover herdr-key          # a herdr key that opens drover in a popup, see above
+drover --popup            # the TUI for a herdr popup: enter and esc also close it
 ```
 
 ## Keys
 
 | Key            | Does                                                             |
 | -------------- | ---------------------------------------------------------------- |
-| `enter`        | focus the agent's herdr pane (on the idle line: show/hide idle)  |
+| `enter`        | focus the agent's herdr pane (on the idle line: show/hide idle); in the popup this also closes drover |
 | `i`            | show or hide idle agents                                         |
 | `/`            | filter: every word must match the row; `enter` keeps it, `esc` clears it |
 | `space`        | show or hide the detail panel                                    |
 | `r`            | refresh now, idle agents included                                |
 | `j` / `k`      | down / up (arrow keys work too)                                  |
 | `q`            | quit                                                             |
+| `esc`          | in the popup: quit, once no filter is shown                      |
 
 The columns: status (`●` working, `▲` blocked, `✓` done, `·` idle), agent kind,
 project and git branch, model, context use, subagents running/total, time in the
@@ -209,7 +254,8 @@ have not changed are not read at all. Idle agents are re-read every `idle_second
   API protocol other than the tested one (22) gives a warning line, not an error.
 - Context numbers are estimates unless the opt-in above is on for that agent kind.
 - Time in status is measured from when drover first saw the status (herdr does not give
-  timestamps), hence the `≥`.
+  timestamps), hence the `≥`. Every opening of the popup starts a new drover, so there
+  the times start again at `≥0s`; a drover in a split keeps counting.
 - Plain subagents are a flat list: the files do not say which subagent started which.
   Only workflow agents are grouped, under their run.
 - A subagent that was killed, or whose session died, has no end marker; it shows as
@@ -231,7 +277,8 @@ herdr plugin link .       # the plugin from the checkout (unlink: herdr plugin u
 
 `-e` keeps the install pointing at the checkout, so a `git pull` updates it. If you
 installed drover from GitHub before, `uv tool install -e . --force` and `herdr plugin
-uninstall drover` first. The gates, all three before a commit:
+uninstall drover` first. herdr reads `herdr-plugin.toml` when the plugin is linked: link
+it again after changing the manifest. The gates, all three before a commit:
 
 ```bash
 uv run pytest -q
@@ -243,7 +290,9 @@ tools/check.sh            # all of them, pytest on Python 3.12 and 3.13
 `tools/` holds live checks: `check_claude_context.py` and `check_copilot_context.py`
 compare drover's context estimate with the exact numbers `drover statusline` saves;
 `check_herdr_events.py` and `check_herdr_focus.py` start a throwaway herdr session to
-time status changes and test enter → focus. `render_screenshot.py` renders
+time status changes and test enter → focus; `check_herdr_popup.py` attaches a herdr
+client to one, presses the popup key and checks that enter leaves the agent's pane
+focused and the popup closed. `render_screenshot.py` renders
 `docs/screenshot.svg` from the test fixtures.
 
 ### Releasing

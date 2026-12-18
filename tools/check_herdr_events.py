@@ -65,12 +65,14 @@ def server_up(path: Path) -> bool:
 class Server:
     """A headless herdr server for the throwaway session, owned by this script."""
 
-    def __init__(self, name: str, path: Path):
+    def __init__(self, name: str, path: Path, env: dict[str, str] | None = None):
         self.name, self.path = name, path
+        self.env = env or {}  # added to the environment, e.g. HERDR_CONFIG_PATH
         self.proc: subprocess.Popen | None = None
 
     def start(self) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERDR_")}
+        env.update(self.env)
         self.proc = subprocess.Popen(
             ["herdr", "--session", self.name, "server"],
             env=env,

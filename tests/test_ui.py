@@ -282,6 +282,57 @@ async def test_focus_failure_is_reported(app):
         assert app.is_running
 
 
+async def test_popup_enter_focuses_the_pane_and_closes(app):
+    app.popup = True
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        # The fold line still only unfolds.
+        await pilot.press("down", "down", "enter")
+        await settle(pilot)
+        assert app.focus_calls == [] and app.is_running
+        await pilot.press("up", "enter")
+        await settle(pilot)
+        assert app.focus_calls == [CLAUDE]
+        assert not app.is_running and app.return_code == 0
+
+
+async def test_popup_stays_open_when_the_focus_fails(app):
+    def fail(pane_id):
+        raise HerdrError("no such pane")
+
+    app.popup, app.focus_pane = True, fail
+    async with app.run_test(size=(140, 30), notifications=True) as pilot:
+        await settle(pilot)
+        await pilot.press("enter")
+        await settle(pilot)
+        assert len(app._notifications) == 1 and app.is_running
+
+
+async def test_popup_escape_clears_the_filter_first_then_closes(app):
+    app.popup = True
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        box = app.query_one("#filter", Input)
+        # An open filter box, empty or kept, is closed first.
+        await pilot.press("slash", "escape")
+        assert not box.display and app.is_running
+        await pilot.press("slash", *"claude", "enter")
+        assert table(app).has_focus and box.display
+        await pilot.press("escape")
+        assert not box.display and app.query == "" and app.is_running
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not app.is_running and app.focus_calls == []
+
+
+async def test_escape_without_a_filter_does_not_close_outside_a_popup(app):
+    async with app.run_test(size=(140, 30)) as pilot:
+        await settle(pilot)
+        await pilot.press("escape", "escape")
+        await pilot.pause()
+        assert app.is_running
+
+
 async def test_detail_panel(app):
     async with app.run_test(size=(140, 30)) as pilot:
         await settle(pilot)
@@ -589,8 +640,11 @@ def test_table_lines_hide_idle_without_the_fold_when_none(adapters):
 
 
 def test_drover_without_a_command_starts_the_tui(monkeypatch):
-    monkeypatch.setattr(ui_app, "run", lambda: 7)
+    started = []
+    monkeypatch.setattr(ui_app, "run", lambda popup=False: started.append(popup) or 7)
     assert cli.main([]) == 7
+    assert cli.main(["--popup"]) == 7
+    assert started == [False, True]
 
 
 def test_run_builds_the_app_from_the_user_config(monkeypatch, tmp_path):
@@ -600,4 +654,6 @@ def test_run_builds_the_app_from_the_user_config(monkeypatch, tmp_path):
     started = []
     monkeypatch.setattr(DroverApp, "run", lambda self: started.append(self))
     assert ui_app.run() == 0
-    assert started[0].config.poll_seconds == 2.0
+    assert started[0].config.poll_seconds == 2.0 and not started[0].popup
+    assert ui_app.run(popup=True) == 0
+    assert started[1].popup

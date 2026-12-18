@@ -18,7 +18,8 @@ agent in the current herdr session (21 Claude, 23 Copilot on 2026-12-09).
 3. A detail panel for the selected agent: subagent tree with description, type, model,
    state, tokens, and the last few tool calls.
 4. Enter jumps to the agent's herdr pane.
-5. Runs as a herdr plugin pane and as a plain `drover` command.
+5. Runs as a herdr plugin pane (a split, or a popup on a key) and as a plain `drover`
+   command.
 6. `drover snapshot --json` prints the same data, for scripting and for the later web view.
 
 ## Non-goals for phase 1
@@ -468,7 +469,9 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   config (`[context] yellow_percent`, `red_percent`). Estimated values get a `~` before
   the %; an unknown window shows the tokens only.
 - Keys: `enter` focus pane (on the fold line: show/hide idle), `i` show/hide idle, `/`
-  filter, `space` toggle detail panel, `r` refresh now including idle agents, `q` quit,
+  filter, `space` toggle detail panel, `r` refresh now including idle agents, `q` quit
+  (with `--popup`: `enter` also quits after the focus, and `esc` quits once no filter
+  is shown, see "Packaging and herdr plugin"),
   `j`/`k` as down/up.
 - Filter: `/` opens a one-line box; every word must be in the row's kind, status, cwd,
   branch, title, model, workspace, tab, pane ID or activity. `enter` keeps the filter
@@ -532,9 +535,10 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
 - `uv` project, Python ≥ 3.12, `src/` layout, dependencies: `textual` (no YAML
   library: `workspace.yaml` is flat, see the Copilot section).
   Use the standard library `tomllib` for config.
-- Entry point `drover`: no arguments starts the TUI; `drover snapshot [--json]` prints
-  the snapshot once and exits; `drover statusline <claude|copilot> [-- CMD...]` is the
-  statusline writer below.
+- Entry point `drover`: no arguments starts the TUI (`--popup`: for a herdr popup, see
+  below); `drover snapshot [--json]` prints the snapshot once and exits; `drover
+  statusline <claude|copilot> [-- CMD...]` is the statusline writer below; `drover
+  herdr-key [KEY] [--remove]` binds a herdr key to the popup, see below.
 - Install: `uv tool install git+https://github.com/ppruchnerovic/drover`; from a
   checkout `uv tool install -e .`. Not on PyPI (the PyPI name `drover` belongs to an
   unrelated project). MIT licence (`LICENSE`, `license = "MIT"` in `pyproject.toml`,
@@ -553,8 +557,51 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
   a throwaway session: the action opened a split running drover against that session
   (the pane gets that session's `HERDR_SOCKET_PATH`), and after a SIGKILL of drover the
   pane stayed open with "drover exited 137. Press Enter to close."
-- User documentation: `README.md` (install, plugin, keys, Claude and Copilot opt-in,
-  config, data sources, limits).
+- Popup (built, drover-au6): a second `[[panes]]` entry `popup` (`placement = "popup"`,
+  `width` and `height` `"90%"`, runs `drover --popup` with the same wait-for-Enter
+  wrapper) and a second action "drover: open in popup" (`herdr/popup.sh`: `herdr plugin
+  pane open --entrypoint popup`). What herdr 0.9.5 does, checked 2026-12-18 in a
+  throwaway session: `herdr plugin pane open --help` lists only overlay, split, tab and
+  zoomed, but `popup` works, in the manifest and as `--placement popup`. A popup is not
+  a pane: its process gets `HERDR_SOCKET_PATH` (and `HERDR_SESSION`, the plugin
+  variables and the focused pane in `HERDR_PLUGIN_CONTEXT_JSON`) but no `HERDR_PANE_ID`,
+  it takes every key until its command exits, and there is one per session (a second
+  open answers `ui_busy`, the API method `popup.close` closes it). `herdr agent focus`
+  under an open popup moves the focus and leaves the popup open, and the new focus
+  holds when the popup closes. Hence `--popup`: after a successful focus drover exits,
+  so that the popup closes and the agent's pane is in front; a failed focus keeps it
+  open with the error; `esc` exits once no filter is shown (a shown filter is cleared
+  first, as without `--popup`). The popup's key cannot close it again: the popup gets
+  the key.
+- The key (built, drover-au6): a plugin manifest cannot declare keys; a binding is a
+  `[[keys.command]]` table with `type = "plugin_action"` and `command = "drover.popup"`
+  in the user's herdr config (`$HERDR_CONFIG_PATH`, else
+  `$XDG_CONFIG_HOME/herdr/config.toml`). `drover herdr-key [KEY]` (`herdr_key.py`)
+  writes it between the marker lines `# >>> drover >>>` and `# <<< drover <<<`: appended
+  to the file, or replaced where it stands when the key changes; `--remove` takes the
+  block out and leaves the file as it was. Default key `prefix+a`, free in herdr 0.9.5's
+  defaults. It is the one place where drover writes outside its cache, so it is careful:
+  it writes nothing when the block is already there, when the config is not valid TOML,
+  when the result would not hold the binding (`keys.command` is not an array of tables)
+  or when the config already binds the key (a `[[keys.command]]` entry or a `[keys]`
+  action; herdr's built-in defaults are not known to drover); it keeps the old file as
+  `config.toml.bak-<date>-<time>`,
+  writes through a temporary file, keeps the file mode and follows a symlinked config.
+  Then it runs `herdr server reload-config`, and says so when no herdr runs or when
+  herdr does not have the plugin's popup action. Not done on `herdr plugin install` by a
+  `[[build]]` command: that would change the user's keys without being asked, `herdr
+  plugin link` skips build commands, and `drover` need not be installed at that time.
+  Checked 2026-12-18 with `tools/check_herdr_popup.py` (throwaway session with its own
+  `HERDR_CONFIG_PATH`, a herdr client attached in a pseudo-terminal, one blocked and two
+  idle agents): `prefix+a` started `drover --popup` 40-100 ms after the key, enter
+  focused the blocked agent's pane (an idle one was focused before) and closed the
+  popup, and esc closed a second popup without moving the focus. A config with
+  onboarding on does not take the key: herdr's onboarding screen gets it.
+- Known gap: every opening of the popup is a new process, so the times in status start
+  again at `≥0s` and the details take the first-read time to appear (drover-a4a: keep
+  the first-seen times in the cache).
+- User documentation: `README.md` (install, plugin, the popup key, keys, Claude and
+  Copilot opt-in, config, data sources, limits).
 - Config: `~/.config/drover/config.toml` (`config.py`): `[subagents] stale_minutes`,
   `[refresh] poll_seconds` (at least 0.5) and `idle_seconds`, `[context]
   yellow_percent` and `red_percent`, and `[windows]` (extra model windows). The
@@ -566,7 +613,8 @@ Built in `src/drover/ui/` (step 6); what the sketch does not show:
 drover/
   pyproject.toml
   herdr-plugin.toml
-  herdr/open.sh           # the "drover: open" action
+  herdr/open.sh           # the "drover: open" action (split)
+  herdr/popup.sh          # the "drover: open in popup" action
   README.md, CHANGELOG.md, LICENSE
   docs/screenshot.svg     # the README screenshot, from tools/render_screenshot.py
   src/drover/
@@ -574,6 +622,7 @@ drover/
     model.py
     config.py             # ~/.config/drover/config.toml
     herdr.py              # snapshot, focus and the event subscription (EventStream)
+    herdr_key.py          # `drover herdr-key`: the popup key in herdr's config.toml
     collector.py
     fmt.py                # short text forms (tokens, durations, models), CLI and UI
     jsonl.py              # incremental tail reader
@@ -595,6 +644,7 @@ drover/
     test_events.py        # EventStream and the UI against a fake herdr socket
     test_statusline.py    # `drover statusline` over the payload fixtures
     test_statusline_cache.py  # pruning the statusline caches
+    test_herdr_key.py     # `drover herdr-key`: the block, what it refuses, the manifest
     test_ci_changes.py    # which pull requests skip the test jobs in CI
   tools/
     check.sh              # the gates locally: ruff, pytest on Python 3.12 and 3.13
@@ -602,6 +652,8 @@ drover/
     ci_changes.py         # CI: do the changed paths need the test jobs?
     check_herdr_events.py # status-change latency and herdr restart, throwaway session
     check_herdr_focus.py  # enter focuses the right pane, idle folded, throwaway session
+    check_herdr_popup.py  # the popup key in a real client: opens, enter focuses and
+                          # closes, esc closes; throwaway session and config
     check_claude_context.py, check_copilot_context.py  # estimate vs statusline cache
     context_check.py      # their shared code
     render_screenshot.py  # docs/screenshot.svg from the fixtures, names made up
@@ -643,6 +695,8 @@ drover/
     older than 7 days at startup (see "Cache pruning" in the Claude section).
 13. **Statusline writer** (done, drover-col.1): `drover statusline`, see "Statusline
     writer"; fixtures `statusline/claude.json` and `statusline/copilot.json`.
+14. **Popup on a key** (done, drover-au6): `drover --popup`, the plugin's popup pane and
+    action, and `drover herdr-key`, see "Packaging and herdr plugin".
 
 ## Done when
 
