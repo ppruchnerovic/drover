@@ -6,6 +6,15 @@ User-visible changes, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- drover in a herdr popup: the plugin action **drover: open in popup** opens it over
+  the session, and `drover herdr-key` binds a herdr key to it (default `prefix+a`) by
+  adding a marked block to herdr's `config.toml`, with a copy of the old file;
+  `drover herdr-key <key>` changes the key and `--remove` takes it out again.
+- `drover --popup`, which the popup runs: `enter` focuses the agent's pane and closes
+  drover, and `esc` closes it once no filter is shown.
+
 ## [0.1.0] - 2026-12-11
 
 The first release: phase 1 of [`PLAN.md`](PLAN.md).

@@ -76,10 +76,15 @@ still red, re-run the jobs from the Actions tab, or close and reopen the pull re
 - **drover only reads.** The one thing it may ask herdr to do is focus a pane
   (`herdr agent focus`, on enter). No other herdr command that changes anything: no
   sending keys, no opening or closing panes, no killing agents. The herdr plugin's
-  **drover: open** action, which the user starts, is the one place that opens a pane.
-  drover never writes to an agent's session files either.
+  **drover: open** and **drover: open in popup** actions, which the user starts, are the
+  only places that open a pane or a popup. drover never writes to an agent's session
+  files either.
 - **drover writes only to its cache**, `$XDG_CACHE_HOME/drover/` (default
-  `~/.cache/drover/`): the statusline files and their pruning.
+  `~/.cache/drover/`): the statusline files and their pruning. The one exception is
+  `drover herdr-key`, which the user runs to add or remove drover's key in herdr's
+  `config.toml`: it changes nothing outside its marked block, keeps a copy of the old
+  file, refuses a config it does not understand, and then asks herdr to reload its
+  config. Nothing else in drover may write there, and the TUI never runs it.
 - **Adapters never crash the app.** The Claude Code and Copilot CLI session formats are
   undocumented and change between versions. An adapter skips what it does not
   understand and shows `—` for what it could not find; a bad line, a missing file or an
@@ -126,8 +131,8 @@ and commit the SVG with the change.
 ## Live checks
 
 `tools/` also holds live checks against a real herdr and real agents
-(`check_herdr_events.py`, `check_herdr_focus.py`, `check_claude_context.py`,
-`check_copilot_context.py`; the README's [Development](README.md#development) section
+(`check_herdr_events.py`, `check_herdr_focus.py`, `check_herdr_popup.py`,
+`check_claude_context.py`, `check_copilot_context.py`; the README's [Development](README.md#development) section
 says what each does). Run the herdr ones only in a throwaway herdr session
 (`--session drover-test`, the default), never in the session you work in. Running bare
 `herdr` attaches its TUI; use `herdr --session <name> server` or the `herdr api` and
