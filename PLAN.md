@@ -595,7 +595,11 @@ drover/
     test_events.py        # EventStream and the UI against a fake herdr socket
     test_statusline.py    # `drover statusline` over the payload fixtures
     test_statusline_cache.py  # pruning the statusline caches
+    test_ci_changes.py    # which pull requests skip the test jobs in CI
   tools/
+    check.sh              # the gates locally: ruff, pytest on Python 3.12 and 3.13
+    pre-push              # opt-in git hook that runs check.sh
+    ci_changes.py         # CI: do the changed paths need the test jobs?
     check_herdr_events.py # status-change latency and herdr restart, throwaway session
     check_herdr_focus.py  # enter focuses the right pane, idle folded, throwaway session
     check_claude_context.py, check_copilot_context.py  # estimate vs statusline cache

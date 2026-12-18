@@ -1,13 +1,18 @@
 name: Tests
 
-# The three gates from CONTRIBUTING.md (pytest, ruff check, ruff format --check) on
-# Linux and macOS, the two systems drover and its herdr plugin support. The tests run
-# against the scrubbed fixtures in tests/fixtures/ and need no herdr and no agents.
-# Actions are pinned to a commit SHA; dependabot.yml keeps them current.
+# The gates from CONTRIBUTING.md (pytest, ruff check, ruff format --check) on Python
+# 3.13, on Linux and macOS, the two systems drover and its herdr plugin support. Python
+# 3.12 is tested locally with tools/check.sh. The tests run against the scrubbed
+# fixtures in tests/fixtures/ and need no herdr and no agents.
+#
+# Runs on pull requests and by hand, not on pushes to main: a pull request already
+# tested the same tree. `changes` skips the test jobs when a pull request changes only
+# Markdown, docs/, .beads/ or LICENSE (tools/ci_changes.py decides). `tests ok` is the
+# one check to wait for or require: it passes when the tests passed or were skipped on
+# purpose, and fails otherwise. rerun.yml re-runs a run once when a job never got a
+# runner. Actions are pinned to a commit SHA; dependabot.yml keeps them current.
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -16,19 +21,53 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  # A new push to a pull request cancels its older run; runs on main all finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A new push to a pull request cancels its older run.
+  cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.classify.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history, for the merge base of base...head.
+          fetch-depth: 0
+
+      - name: Classify the changed paths
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            tests=true
+          else
+            git diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/changed"
+            echo "Changed paths:"; cat "$RUNNER_TEMP/changed"
+            tests=$(python3 -I tools/ci_changes.py < "$RUNNER_TEMP/changed")
+          fi
+          case "$tests" in true | false) ;; *) echo "unexpected: $tests"; exit 1 ;; esac
+          echo "Run the tests: $tests"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+
   tests:
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python: ["3.12", "3.13"]
+        python: ["3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,3 +89,24 @@ jobs:
 
       - name: Format
         run: uv run ruff format --check
+
+  tests-ok:
+    name: tests ok
+    needs: [changes, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_TESTS: ${{ needs.changes.outputs.tests }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "changes: $CHANGES (run the tests: ${RUN_TESTS:-?}), tests: $TESTS"
+          if [ "$CHANGES" = success ]; then
+            if [ "$RUN_TESTS" = true ] && [ "$TESTS" = success ]; then exit 0; fi
+            if [ "$RUN_TESTS" = false ] && [ "$TESTS" = skipped ]; then exit 0; fi
+          fi
+          echo "::error::The tests did not pass."
+          exit 1

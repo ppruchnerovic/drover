@@ -39,8 +39,7 @@ error behind a TLS-inspecting proxy, add `--native-tls`.
 
 ## The gates
 
-All three must pass before a commit. CI (`.github/workflows/tests.yml`) runs them on
-every pull request and push to `main`, on Linux and macOS with Python 3.12 and 3.13:
+All three must pass before a commit:
 
 ```bash
 uv run pytest -q
@@ -49,6 +48,28 @@ uv run ruff format --check
 ```
 
 `ruff format` formats the Python code; it leaves Markdown alone.
+
+**Locally**, `tools/check.sh` runs all of them, with pytest on Python 3.12 and 3.13, each
+in a throwaway environment built from `uv.lock` (`uv run --isolated --python X`). It
+runs every gate even when one fails, prints a summary and exits non-zero if any failed.
+Run it before you push; Python 3.12 is tested only here. Behind a TLS-inspecting proxy,
+`UV_NATIVE_TLS=1 tools/check.sh`. To run it before every push, link the opt-in hook once
+(skip it for one push with `git push --no-verify`):
+
+```bash
+ln -s ../../tools/pre-push .git/hooks/pre-push
+```
+
+**In CI** (`.github/workflows/tests.yml`, on pull requests and by hand, not on pushes
+to `main`), the gates run on Python 3.13 on Linux and macOS. A pull request that
+changes only Markdown, `docs/`, `.beads/` or `LICENSE` skips the test jobs
+(`tools/ci_changes.py` decides; try it with
+`git diff --name-only main...HEAD | python3 -I tools/ci_changes.py`). Wait for the
+**`tests ok`** check: it passes when the tests passed or were skipped that way, and
+fails otherwise. GitHub's macOS runners are sometimes short of capacity; when a run
+fails only because jobs never got a runner (cancelled with no step started),
+`.github/workflows/rerun.yml` re-runs its failed jobs once. If it fails, or a run is
+still red, re-run the jobs from the Actions tab, or close and reopen the pull request.
 
 ## Rules for the code
 
